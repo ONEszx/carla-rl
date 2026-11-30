@@ -40,6 +40,12 @@ class StateEncoder(nn.Module):
         self.state_dim = state_dim
         self.latent_dim = latent_dim
         self.hidden_dim = hidden_dim
+        # Normalization is configured from dataset statistics and deliberately
+        # kept out of state_dict for backward compatibility with old checkpoints.
+        self.register_buffer("input_mean", torch.zeros(state_dim), persistent=False)
+        self.register_buffer("input_std", torch.ones(state_dim), persistent=False)
+        self.register_buffer("invariant_mask", torch.ones(state_dim), persistent=False)
+        self.normalization_enabled = False
 
         layers = [
             nn.Linear(state_dim, hidden_dim),
@@ -65,7 +71,41 @@ class StateEncoder(nn.Module):
         Returns:
             (batch_size, latent_dim) embedding tensor
         """
+        x = self.preprocess(x)
         return self.encoder(x)
+
+    def preprocess(self, x: torch.Tensor) -> torch.Tensor:
+        """Standardize inputs and remove map-specific global pose features."""
+        if not self.normalization_enabled:
+            return x
+        x = (x - self.input_mean) / self.input_std
+        return x * self.invariant_mask
+
+    def configure_preprocessing(
+        self,
+        mean,
+        std,
+        invariant_zero_indices=(0, 1, 2),
+    ) -> None:
+        mean_t = torch.as_tensor(mean, dtype=torch.float32, device=self.input_mean.device).reshape(-1)
+        std_t = torch.as_tensor(std, dtype=torch.float32, device=self.input_std.device).reshape(-1)
+        if mean_t.numel() != self.state_dim or std_t.numel() != self.state_dim:
+            raise ValueError("Encoder normalization statistics do not match state_dim.")
+        self.input_mean.copy_(mean_t)
+        self.input_std.copy_(std_t.clamp_min(1e-4))
+        self.invariant_mask.fill_(1.0)
+        for index in invariant_zero_indices:
+            if 0 <= int(index) < self.state_dim:
+                self.invariant_mask[int(index)] = 0.0
+        self.normalization_enabled = True
+
+    def get_preprocessing_config(self) -> dict:
+        return {
+            "enabled": bool(self.normalization_enabled),
+            "mean": self.input_mean.detach().cpu().numpy(),
+            "std": self.input_std.detach().cpu().numpy(),
+            "invariant_zero_indices": torch.where(self.invariant_mask == 0)[0].cpu().tolist(),
+        }
 
     def get_config(self) -> dict:
         """Return encoder hyperparameters for logging/checkpointing."""
@@ -73,7 +113,76 @@ class StateEncoder(nn.Module):
             "state_dim": self.state_dim,
             "latent_dim": self.latent_dim,
             "hidden_dim": self.hidden_dim,
+            "feature_mode": "latent",
+            "policy_state_dim": self.latent_dim,
         }
+
+
+class FeatureFusionEncoder(nn.Module):
+    """Preserve normalized raw features while augmenting them with a latent code.
+
+    A pure 64-dimensional bottleneck discarded control-relevant details in the
+    original experiments. Concatenating normalized invariant raw state with the
+    learned latent representation prevents information loss while retaining the
+    representation-learning signal.
+    """
+
+    def __init__(self, base_encoder: StateEncoder):
+        super().__init__()
+        self.base_encoder = base_encoder
+        self.state_dim = base_encoder.state_dim
+        self.latent_dim = base_encoder.latent_dim
+        self.hidden_dim = base_encoder.hidden_dim
+        self.output_dim = self.state_dim + self.latent_dim
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        normalized = self.base_encoder.preprocess(x)
+        latent = self.base_encoder.encoder(normalized)
+        return torch.cat([normalized, latent], dim=-1)
+
+    def get_config(self) -> dict:
+        config = self.base_encoder.get_config()
+        config.update({"feature_mode": "raw_plus_latent", "policy_state_dim": self.output_dim})
+        return config
+
+    def get_preprocessing_config(self) -> dict:
+        return self.base_encoder.get_preprocessing_config()
+
+
+def configure_encoder_from_checkpoint(encoder: StateEncoder, checkpoint: dict) -> StateEncoder:
+    """Apply optional normalization metadata while keeping old checkpoints valid."""
+    preprocessing = checkpoint.get("preprocessing") or {}
+    if preprocessing.get("enabled", False):
+        encoder.configure_preprocessing(
+            preprocessing["mean"],
+            preprocessing["std"],
+            preprocessing.get("invariant_zero_indices", (0, 1, 2)),
+        )
+    return encoder
+
+
+def build_encoder_from_checkpoint(checkpoint: dict, device, feature_mode=None):
+    """Construct a latent or raw+latent encoder from a saved checkpoint."""
+    config = checkpoint.get("config", {})
+    saved_mode = config.get("feature_mode", "latent")
+    mode = feature_mode or saved_mode
+    base = StateEncoder(
+        state_dim=config.get("state_dim", 307),
+        latent_dim=config.get("latent_dim", 64),
+        hidden_dim=config.get("hidden_dim", 256),
+    ).to(device)
+
+    state_dict = checkpoint["encoder_state_dict"]
+    if any(key.startswith("base_encoder.") for key in state_dict):
+        base_state = {key[len("base_encoder."):]: value for key, value in state_dict.items() if key.startswith("base_encoder.")}
+        base.load_state_dict(base_state)
+    else:
+        base.load_state_dict(state_dict)
+    configure_encoder_from_checkpoint(base, checkpoint)
+
+    if mode == "raw_plus_latent":
+        return FeatureFusionEncoder(base).to(device), config
+    return base, config
 
 
 class ContrastiveLoss(nn.Module):

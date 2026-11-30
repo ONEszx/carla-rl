@@ -1,0 +1,98 @@
+[
+  {
+    "method": "active_no_cost_seed_0",
+    "avg_reward": 1550.07,
+    "avg_cost": 0.09,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "active_no_cost_seed_1",
+    "avg_reward": 1329.51,
+    "avg_cost": 0.01,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "active_no_cost_seed_2",
+    "avg_reward": 1576.22,
+    "avg_cost": 0.13,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "active_no_decoupling_seed_0",
+    "avg_reward": 1615.41,
+    "avg_cost": 0.15,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "active_no_decoupling_seed_1",
+    "avg_reward": 1323.43,
+    "avg_cost": 0.05,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "active_no_decoupling_seed_2",
+    "avg_reward": 1455.2,
+    "avg_cost": 0.1,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "active_no_novelty_seed_0",
+    "avg_reward": 1618.44,
+    "avg_cost": 0.08,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "active_no_novelty_seed_1",
+    "avg_reward": 1532.36,
+    "avg_cost": 0.0,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "active_no_novelty_seed_2",
+    "avg_reward": 1500.78,
+    "avg_cost": 0.2,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "v4_s0",
+    "avg_reward": 1405.59,
+    "avg_cost": 0.03,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "v4_s1",
+    "avg_reward": 1412.44,
+    "avg_cost": 0.22,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "v4_s2",
+    "avg_reward": 1637.26,
+    "avg_cost": 0.27,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  }
+]

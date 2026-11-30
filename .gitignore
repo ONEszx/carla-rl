@@ -7,3 +7,8 @@ example/params_dql_test/
 *.pth
 *.png
 .idea/
+
+# Local experiment artifacts and generated checkpoints
+.codex-temp/
+result/
+outputs/

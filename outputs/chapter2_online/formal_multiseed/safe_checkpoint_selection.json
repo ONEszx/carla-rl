@@ -1,0 +1,50 @@
+{
+  "fixed_s0": {
+    "directory": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\town03_adaptation\\trained\\offline_online_fixed\\seed_0",
+    "selected_epoch": 3,
+    "reward": 1018.3621567227648,
+    "cost": 0.17427074909210205,
+    "selection_score": 1014.8767417409227,
+    "rule": "argmax(reward - 20 * cost)"
+  },
+  "fixed_s1": {
+    "directory": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\town03_adaptation\\multiseed_v4\\offline_online_fixed\\seed_1",
+    "selected_epoch": 3,
+    "reward": 963.4484471327685,
+    "cost": 0.0,
+    "selection_score": 963.4484471327685,
+    "rule": "argmax(reward - 20 * cost)"
+  },
+  "fixed_s2": {
+    "directory": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\town03_adaptation\\multiseed_v4\\offline_online_fixed\\seed_2",
+    "selected_epoch": 4,
+    "reward": 1030.7426400458207,
+    "cost": 0.014309883117675781,
+    "selection_score": 1030.4564423834672,
+    "rule": "argmax(reward - 20 * cost)"
+  },
+  "v4_s0": {
+    "directory": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\town03_adaptation\\v4_critic_decoupled\\seed_0",
+    "selected_epoch": 3,
+    "reward": 983.4769454804582,
+    "cost": 0.11457836627960205,
+    "selection_score": 981.1853781548662,
+    "rule": "argmax(reward - 20 * cost)"
+  },
+  "v4_s1": {
+    "directory": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\town03_adaptation\\multiseed_v4\\full\\seed_1",
+    "selected_epoch": 3,
+    "reward": 938.5431686706829,
+    "cost": 0.030419349670410156,
+    "selection_score": 937.9347816772747,
+    "rule": "argmax(reward - 20 * cost)"
+  },
+  "v4_s2": {
+    "directory": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\town03_adaptation\\multiseed_v4\\full\\seed_2",
+    "selected_epoch": 4,
+    "reward": 977.6216263595834,
+    "cost": 0.0,
+    "selection_score": 977.6216263595834,
+    "rule": "argmax(reward - 20 * cost)"
+  }
+}

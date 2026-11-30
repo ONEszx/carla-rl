@@ -21,6 +21,7 @@ import sys
 import time
 import warnings
 
+import h5py
 import numpy as np
 import torch
 import torch.nn as nn
@@ -69,6 +70,8 @@ class TrainConfig:
     neighbor_window: int = 5
     num_negatives: int = 255  # 0 = in-batch negatives only
     exclude_neighbors_from_neg: bool = True
+    action_loss_weight: float = 1.0
+    invariant_zero_indices = (0, 1, 2)  # global x/y/yaw are map-specific
 
     # Training
     batch_size: int = 512
@@ -108,6 +111,29 @@ class IndexDataset(torch.utils.data.Dataset):
 
 
 # ----------------------------------------------------------------------
+# Dataset preprocessing
+# ----------------------------------------------------------------------
+def compute_state_statistics(hdf5_path: str, state_dim: int, chunk_size: int = 50000):
+    """Compute stable per-feature mean/std without loading the full dataset."""
+    total = 0
+    sum_x = np.zeros(state_dim, dtype=np.float64)
+    sum_x2 = np.zeros(state_dim, dtype=np.float64)
+    with h5py.File(hdf5_path, "r") as hf:
+        states = hf["observations"]
+        for start in range(0, len(states), chunk_size):
+            batch = states[start:start + chunk_size].astype(np.float64)
+            total += len(batch)
+            sum_x += batch.sum(axis=0)
+            sum_x2 += np.square(batch).sum(axis=0)
+    mean = sum_x / max(total, 1)
+    variance = np.maximum(sum_x2 / max(total, 1) - np.square(mean), 1e-8)
+    std = np.sqrt(variance)
+    # Constant or near-constant features should not amplify numerical noise.
+    std[std < 1e-3] = 1.0
+    return mean.astype(np.float32), std.astype(np.float32)
+
+
+# ----------------------------------------------------------------------
 # Main training function
 # ----------------------------------------------------------------------
 def train_representation(config: TrainConfig):
@@ -141,13 +167,20 @@ def train_representation(config: TrainConfig):
     print("\n[1] Loading dataset...")
     episode_ids = None
     if config.use_manual_data and os.path.exists(config.manual_data_path):
-        import h5py
-        with h5py.File(config.manual_data_path, "r") as hf:
-            if "episode_ids" in hf:
-                episode_ids = hf["episode_ids"][:]
-                print(f"  Loaded episode_ids from manual data: {len(episode_ids)} samples")
-            else:
-                print("  Manual data has no episode_ids, using done flags")
+        if os.path.abspath(config.data_path) != os.path.abspath(config.manual_data_path):
+            print(
+                "  [WARN] --use_manual_data does not concatenate datasets. "
+                "Ignoring manual episode_ids because they do not describe "
+                "the selected --data file."
+            )
+        else:
+            import h5py
+            with h5py.File(config.manual_data_path, "r") as hf:
+                if "episode_ids" in hf:
+                    episode_ids = hf["episode_ids"][:]
+                    print(f"  Loaded episode_ids: {len(episode_ids)} samples")
+                else:
+                    print("  Manual data has no episode_ids, using done flags")
 
     dataset = HDF5Dataset(
         hdf5_path=config.data_path,
@@ -192,11 +225,25 @@ def train_representation(config: TrainConfig):
         latent_dim=config.latent_dim,
         hidden_dim=config.hidden_dim,
     ).to(config.device)
+    print("  Computing input normalization statistics...")
+    state_mean, state_std = compute_state_statistics(config.data_path, config.state_dim)
+    encoder.configure_preprocessing(
+        state_mean,
+        state_std,
+        invariant_zero_indices=config.invariant_zero_indices,
+    )
+    print(f"  Map-invariant zeroed indices: {config.invariant_zero_indices}")
 
     criterion = ContrastiveLoss(temperature=config.temperature).to(config.device)
+    action_head = nn.Sequential(
+        nn.Linear(config.latent_dim, config.hidden_dim),
+        nn.ReLU(),
+        nn.Linear(config.hidden_dim, 3),
+        nn.Tanh(),
+    ).to(config.device)
 
     optimizer = torch.optim.Adam(
-        encoder.parameters(),
+        list(encoder.parameters()) + list(action_head.parameters()),
         lr=config.learning_rate,
         weight_decay=config.weight_decay,
     )
@@ -214,6 +261,7 @@ def train_representation(config: TrainConfig):
 
     for epoch in range(config.num_epochs):
         encoder.train()
+        action_head.train()
         epoch_loss = 0.0
         epoch_steps = 0
         max_batches = config.max_batches_per_epoch if config.max_batches_per_epoch > 0 else None
@@ -228,6 +276,7 @@ def train_representation(config: TrainConfig):
 
             # Fetch triplet data from HDF5
             anchors_np, positives_np, negatives_np = batch_constructor.get_batch(anchor_indices)
+            actions_np = dataset.get_field_batch("actions", anchor_indices).astype(np.float32)
 
             # Move to device
             anchors = torch.from_numpy(anchors_np).to(config.device)
@@ -236,6 +285,11 @@ def train_representation(config: TrainConfig):
                 torch.from_numpy(negatives_np).to(config.device)
                 if negatives_np is not None else None
             )
+            actions = torch.from_numpy(actions_np).to(config.device)
+            # Map throttle/brake to [-1, 1], matching the tanh prediction head.
+            action_targets = actions.clone()
+            action_targets[:, 0] = action_targets[:, 0] * 2.0 - 1.0
+            action_targets[:, 2] = action_targets[:, 2] * 2.0 - 1.0
 
             # Forward pass — encode all three before loss
             z_anchor = encoder(anchors)
@@ -248,8 +302,11 @@ def train_representation(config: TrainConfig):
             else:
                 z_neg = None
 
-            # Contrastive loss
-            loss = criterion(z_anchor, z_positive, z_neg)
+            # Temporal contrastive objective plus a task-aware behavior objective.
+            contrastive_loss = criterion(z_anchor, z_positive, z_neg)
+            predicted_actions = action_head(z_anchor)
+            action_loss = torch.nn.functional.mse_loss(predicted_actions, action_targets)
+            loss = contrastive_loss + config.action_loss_weight * action_loss
 
             # Backward
             optimizer.zero_grad()
@@ -284,7 +341,7 @@ def train_representation(config: TrainConfig):
             # Checkpoint
             if global_step % config.save_every == 0:
                 ckpt_path = os.path.join(config.output_dir, f"encoder_{global_step}.pth")
-                save_encoder(encoder, ckpt_path, config, global_step, avg_loss)
+                save_encoder(encoder, action_head, ckpt_path, config, global_step, avg_loss)
                 print(f"  [Checkpoint] saved to {ckpt_path}")
 
         # Epoch summary
@@ -300,7 +357,7 @@ def train_representation(config: TrainConfig):
     # Save final model
     # ------------------------------------------------------------------
     final_ckpt = os.path.join(config.output_dir, "encoder_final.pth")
-    save_encoder(encoder, final_ckpt, config, global_step, epoch_losses[-1])
+    save_encoder(encoder, action_head, final_ckpt, config, global_step, epoch_losses[-1])
     print(f"\n[Done] Final checkpoint: {final_ckpt}")
 
     # ------------------------------------------------------------------
@@ -313,7 +370,7 @@ def train_representation(config: TrainConfig):
     # ------------------------------------------------------------------
     print("\n[5] Computing priority scores...")
     compute_and_save_priority_scores(
-        encoder, dataset, config, global_step
+        encoder, action_head, dataset, config, global_step
     )
 
     # ------------------------------------------------------------------
@@ -336,12 +393,14 @@ def train_representation(config: TrainConfig):
     print(f"[Log] saved to {log_path}")
 
 
-def save_encoder(encoder, path, config, step, loss):
+def save_encoder(encoder, action_head, path, config, step, loss):
     """Save encoder checkpoint with metadata."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     torch.save(
         {
             "encoder_state_dict": encoder.state_dict(),
+            "action_head_state_dict": action_head.state_dict(),
+            "preprocessing": encoder.get_preprocessing_config(),
             "step": step,
             "loss": loss,
             "config": {
@@ -381,79 +440,81 @@ def save_loss_curve(epoch_losses, output_dir):
 
 def compute_and_save_priority_scores(
     encoder: nn.Module,
+    action_head: nn.Module,
     dataset: HDF5Dataset,
     config: TrainConfig,
     step: int,
 ):
-    """
-    Compute priority scores for all samples in the dataset.
+    """Compute dense, task-aware priority scores for every transition.
 
-    Priority score = average distance to k-nearest neighbors in latent space.
-    Higher score = more sparse = more valuable for training.
-
-    Results are saved to priority_scores.npz.
+    The old implementation evaluated only about 20k transitions and assigned
+    the median to the remaining 98% of the dataset, making priority sampling
+    nearly uniform. This version scores every transition using latent dynamics,
+    behavior prediction error, reward magnitude, safety cost, and termination.
     """
     encoder.eval()
-    k = 10  # number of nearest neighbors
-    sample_every = max(1, dataset.N // 20000)  # subsample for speed on large datasets
-    indices_to_compute = list(range(0, dataset.N, sample_every))
-    n_compute = len(indices_to_compute)
+    action_head.eval()
+    raw_scores = np.zeros(dataset.N, dtype=np.float32)
+    batch_size = 4096
 
-    print(f"  Computing priority scores for {n_compute} samples (1 in every {sample_every})...")
+    with h5py.File(dataset.hdf5_path, "r") as hf, torch.no_grad():
+        observations = hf["observations"]
+        next_observations = hf["next_observations"]
+        actions = hf["actions"]
+        rewards = hf["rewards"]
+        costs = hf.get("costs")
+        dones = hf.get("dones", hf.get("done"))
 
-    embeddings = np.zeros((n_compute, config.latent_dim), dtype=np.float32)
+        for start in range(0, dataset.N, batch_size):
+            end = min(start + batch_size, dataset.N)
+            state = torch.from_numpy(observations[start:end].astype(np.float32)).to(config.device)
+            next_state = torch.from_numpy(next_observations[start:end].astype(np.float32)).to(config.device)
+            z = encoder(state)
+            next_z = encoder(next_state)
+            latent_change = torch.linalg.vector_norm(
+                torch.nn.functional.normalize(next_z, dim=-1)
+                - torch.nn.functional.normalize(z, dim=-1),
+                dim=-1,
+            )
 
-    batch_size = 1024
-    with torch.no_grad():
-        for i in range(0, n_compute, batch_size):
-            batch_idx = indices_to_compute[i : i + batch_size]
-            batch_states = np.array([dataset.get_state(j) for j in batch_idx])
-            batch_tensor = torch.from_numpy(batch_states).float().to(config.device)
-            z = encoder(batch_tensor).cpu().numpy()
-            embeddings[i : i + len(batch_idx)] = z
+            target_action = torch.from_numpy(actions[start:end].astype(np.float32)).to(config.device)
+            target_action[:, 0] = target_action[:, 0] * 2.0 - 1.0
+            target_action[:, 2] = target_action[:, 2] * 2.0 - 1.0
+            action_error = torch.mean(torch.square(action_head(z) - target_action), dim=-1)
 
-    # Compute k-nearest neighbor distances as priority scores (no sklearn dependency)
-    k_actual = min(k + 1, n_compute)
-    priority_scores = np.zeros(n_compute, dtype=np.float32)
+            reward_score = np.log1p(np.abs(rewards[start:end].astype(np.float32)))
+            cost_score = costs[start:end].astype(np.float32) if costs is not None else 0.0
+            done_score = dones[start:end].astype(np.float32) if dones is not None else 0.0
+            raw_scores[start:end] = (
+                latent_change.cpu().numpy()
+                + action_error.cpu().numpy()
+                + 0.10 * reward_score
+                + 0.50 * np.asarray(cost_score)
+                + 0.50 * np.asarray(done_score)
+            )
+            if start == 0 or end == dataset.N or (start // batch_size) % 50 == 0:
+                print(f"  Priority scoring: {end:,}/{dataset.N:,}")
 
-    batch_size_compute = 512
-    with torch.no_grad():
-        for i in range(0, n_compute, batch_size_compute):
-            batch_end = min(i + batch_size_compute, n_compute)
-            batch_z = torch.from_numpy(embeddings[i:batch_end]).float().to(config.device)
+    # Percentile ranks are robust to outliers and give all transitions a dense,
+    # non-degenerate score. A small floor keeps every sample reachable.
+    order = np.argsort(raw_scores, kind="mergesort")
+    ranks = np.empty(dataset.N, dtype=np.float32)
+    ranks[order] = np.linspace(0.0, 1.0, dataset.N, dtype=np.float32)
+    normalized_scores = 0.05 + 0.95 * ranks
 
-            # Compute pairwise distances to all embeddings
-            all_z = torch.from_numpy(embeddings).float().to(config.device)
-            dists = torch.cdist(batch_z, all_z, p=2)  # (batch, n_compute)
-
-            # Get k nearest (excluding self)
-            topk_vals, _ = dists.topk(k=k_actual, dim=1, largest=False)
-            # Exclude self (distance 0) — top-1 will be self or very close
-            scores = topk_vals[:, 1:].mean(dim=1).cpu().numpy()
-            priority_scores[i:batch_end] = scores
-
-    # Map back to full dataset (fill un-computed with median)
-    full_scores = np.full(dataset.N, np.median(priority_scores), dtype=np.float32)
-    for i, idx in enumerate(indices_to_compute):
-        full_scores[idx] = priority_scores[i]
-
-    # Normalize to [0, 1] range
-    min_s, max_s = full_scores.min(), full_scores.max()
-    if max_s > min_s:
-        normalized_scores = (full_scores - min_s) / (max_s - min_s)
-    else:
-        normalized_scores = np.zeros_like(full_scores)
-
-    # Save
     output_path = os.path.join(config.output_dir, "priority_scores.npz")
     np.savez(
         output_path,
-        scores=normalized_scores.astype(np.float32),
-        raw_scores=full_scores,
-        indices=indices_to_compute,
+        scores=normalized_scores,
+        raw_scores=raw_scores,
+        indices=np.arange(dataset.N, dtype=np.int32),
+        scoring_version=np.array(["dense_task_aware_v2"]),
     )
     print(f"  Priority scores saved to: {output_path}")
-    print(f"  Score range: [{normalized_scores.min():.4f}, {normalized_scores.max():.4f}]")
+    print(
+        f"  Dense score range: [{normalized_scores.min():.4f}, "
+        f"{normalized_scores.max():.4f}], unique={len(np.unique(normalized_scores)):,}"
+    )
 
 
 # ----------------------------------------------------------------------
@@ -533,6 +594,12 @@ def parse_args():
         type=int,
         default=255,
         help="Number of negative samples per anchor (0 = in-batch only)",
+    )
+    parser.add_argument(
+        "--action_loss_weight",
+        type=float,
+        default=1.0,
+        help="Weight of task-aware action prediction loss.",
     )
     parser.add_argument(
         "--log_every",

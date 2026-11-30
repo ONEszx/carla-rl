@@ -10,11 +10,6 @@ import random
 import sys
 from typing import Dict, Optional
 
-import gym
-import easycarla
-import numpy as np
-import torch
-
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(CURRENT_DIR)
 EXAMPLE_DIR = os.path.join(PROJECT_ROOT, "example")
@@ -22,6 +17,11 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 if EXAMPLE_DIR not in sys.path:
     sys.path.insert(0, EXAMPLE_DIR)
+
+import gym
+import easycarla
+import numpy as np
+import torch
 
 from agents.ql_diffusion import Diffusion_QL
 from data_collection.carla_launcher import DEFAULT_CARLA_EXE, launch_carla_server, stop_carla_server
@@ -161,19 +161,22 @@ def get_random_action(args: argparse.Namespace) -> np.ndarray:
 
 
 def get_autopilot_action(env) -> np.ndarray:
-    env.ego.set_autopilot(True)
-    control = env.ego.get_control()
-    return np.array([control.throttle, control.steer, control.brake], dtype=np.float32)
+    # The actual Traffic Manager control is recorded after world.tick() by
+    # CarlaEnv.step_autopilot(). Returning a placeholder here keeps the action
+    # selection interface uniform without storing a stale pre-tick control.
+    return np.zeros(ACTION_DIM, dtype=np.float32)
 
 
 def get_policy_action(env, obs_vec: np.ndarray, policy: Diffusion_QL) -> np.ndarray:
-    env.ego.set_autopilot(False)
+    base_env = env.unwrapped
+    base_env.ego.set_autopilot(False, base_env.traffic_manager_port)
     return np.asarray(policy.sample_action(obs_vec), dtype=np.float32)
 
 
 def choose_action(mode: str, env, obs_vec: np.ndarray, args: argparse.Namespace, policy: Optional[Diffusion_QL]):
     if mode == "random":
-        env.ego.set_autopilot(False)
+        base_env = env.unwrapped
+        base_env.ego.set_autopilot(False, base_env.traffic_manager_port)
         return get_random_action(args), "random"
 
     if mode == "autopilot":
@@ -193,7 +196,8 @@ def choose_action(mode: str, env, obs_vec: np.ndarray, args: argparse.Namespace,
         if policy is None:
             raise ValueError("Mixed mode with policy probability requires a loaded policy model.")
         return get_policy_action(env, obs_vec, policy), "policy"
-    env.ego.set_autopilot(False)
+    base_env = env.unwrapped
+    base_env.ego.set_autopilot(False, base_env.traffic_manager_port)
     return get_random_action(args), "random"
 
 
@@ -266,7 +270,17 @@ def main() -> None:
                     action, source_mode = choose_action(args.mode, env, obs_vec, args, policy)
 
                     try:
-                        next_obs, reward, cost, done, _ = env.step(action)
+                        if source_mode == "autopilot":
+                            (
+                                next_obs,
+                                reward,
+                                cost,
+                                done,
+                                _,
+                                action,
+                            ) = env.unwrapped.step_autopilot()
+                        else:
+                            next_obs, reward, cost, done, _ = env.step(action)
                     except Exception as e:
                         print(f"[WARN] Carla step failed in episode {episode_id}: {e}")
                         done = True

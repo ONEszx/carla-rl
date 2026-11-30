@@ -1,0 +1,4 @@
+﻿method,avg_reward,avg_cost,avg_steps,collision_rate,offroad_rate
+baseline,1121.07,1.56,300.0,0.0,0.0
+encoder_only,1359.97,1.55,300.0,0.0,0.0
+full,1411.49,0.63,300.0,0.0,0.0

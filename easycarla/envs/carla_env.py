@@ -7,6 +7,7 @@ GitHub: https://github.com/silverwingsbot
 from __future__ import division
 import numpy as np
 import random
+import threading
 import time
 import gym
 from gym import spaces
@@ -17,6 +18,14 @@ class CarlaEnv(gym.Env):
     def __init__(self, params):
         self.collision_sensor = None
         self.lidar_sensor = None
+        self.ego = None
+        self.spawned_vehicles = []
+        self.spawned_walkers = []
+        self.walker_controllers = []
+        self._owned_actors = []
+        self._traffic_light_states = []
+        self._closed = False
+        self._lidar_ready = threading.Event()
         self._is_collision = False
         self._is_off_road = False
         self.off_road_counter = 0
@@ -35,10 +44,16 @@ class CarlaEnv(gym.Env):
         self.surrounding_vehicle_spawned_randomly = params['surrounding_vehicle_spawned_randomly']
         self.observation_space = spaces.Dict({
             'lidar': spaces.Box(low=0.0, high=1.0, shape=(240,), dtype=np.float32),
-            'ego_state': spaces.Box(low=-np.inf, high=np.inf, shape=(6,), dtype=np.float32),
-            'nearby_vehicles': spaces.Box(low=-np.inf, high=np.inf, shape=(self.max_nearby_vehicles, 6), dtype=np.float32),
-            'waypoints': spaces.Box(low=-np.inf, high=np.inf, shape=(self.max_waypoints, 4), dtype=np.float32),
-            'lane_info': spaces.Box(low=0.0, high=1.0, shape=(2,), dtype=np.float32),
+            'ego_state': spaces.Box(low=-np.inf, high=np.inf, shape=(9,), dtype=np.float32),
+            'nearby_vehicles': spaces.Box(
+                low=-np.inf, high=np.inf,
+                shape=(self.max_nearby_vehicles * 4,), dtype=np.float32
+            ),
+            'waypoints': spaces.Box(
+                low=-np.inf, high=np.inf,
+                shape=(self.max_waypoints * 3,), dtype=np.float32
+            ),
+            'lane_info': spaces.Box(low=-np.inf, high=np.inf, shape=(2,), dtype=np.float32),
         })
         self.action_space = spaces.Box(
             low=np.array([0.0, -1.0, 0.0], dtype=np.float32),
@@ -49,6 +64,8 @@ class CarlaEnv(gym.Env):
         client = carla.Client('localhost', params['port'])
         client.set_timeout(float(params.get('client_timeout', 30.0)))
         self.client = client
+        self.traffic_manager_port = int(params.get('traffic_manager_port', 8000))
+        self.traffic_manager = client.get_trafficmanager(self.traffic_manager_port)
         self.world = client.get_world()
         current_map_name = self.world.get_map().name
         target_town = params.get('town')
@@ -92,14 +109,15 @@ class CarlaEnv(gym.Env):
         self.lidar_bp = self.world.get_blueprint_library().find('sensor.lidar.ray_cast')
         # Set LiDAR attributes
         self.lidar_bp.set_attribute('channels', '1')  # Use 1 channel to perform a flat 360° horizontal scan
-        self.lidar_bp.set_attribute('range', '50')  # Maximum LiDAR range in meters
+        self.lidar_bp.set_attribute('range', str(self.lidar_max_range))
         self.lidar_bp.set_attribute('rotation_frequency', '10')  # How many full 360° rotations per second
         self.lidar_bp.set_attribute('points_per_second', '10000')  # Total number of points generated per second
         self.lidar_bp.set_attribute('upper_fov', '0')  # upper and lower FOV are both 0 for a flat horizontal scan
         self.lidar_bp.set_attribute('lower_fov', '0')  
     
     
-        self.settings = self.world.get_settings()  # Get the current world settings
+        self._original_settings = self.world.get_settings()
+        self.settings = self.world.get_settings()  # Get a mutable settings snapshot
         self.settings.fixed_delta_seconds = self.dt  # Set the physics simulation step size (in seconds)
                                                       # This ensures consistent time intervals for simulation updates
     
@@ -108,200 +126,210 @@ class CarlaEnv(gym.Env):
         self.total_step = 0
 
     def reset(self):
-        # Stop and destroy the collision sensor if it exists
-        if self.collision_sensor is not None:
-            try:
-                self.collision_sensor.stop()
-                self.collision_sensor.destroy()
-            except:
-                pass
-            self.collision_sensor = None
-    
-        # Stop and destroy the LiDAR sensor if it exists
-        if self.lidar_sensor is not None:
-            try:
-                self.lidar_sensor.stop()
-                self.lidar_sensor.destroy()
-            except:
-                pass
-            self.lidar_sensor = None
-    
-        # Reset collision and off-road status flags
+        if self._closed:
+            raise RuntimeError("Cannot reset a closed CarlaEnv instance.")
+
+        # Clean up only actors created by this environment. Never destroy
+        # wildcard actor sets because the CARLA world may be shared by clients.
+        try:
+            self._set_synchronous_mode(False)
+        except RuntimeError:
+            pass
+        self._restore_traffic_lights()
+        self._destroy_owned_actors()
+
         self._is_collision = False
         self._is_off_road = False
-    
-        self._set_synchronous_mode(False)  # Switch back to asynchronous mode
-        self._clear_all_actors([
-            'sensor.other.collision',
-            'sensor.lidar.ray_cast',
-            'sensor.camera.rgb',
-            'vehicle.*',
-            'controller.ai.walker',
-            'walker.*'
-        ])  # Remove all specified actors from the world
-
-        # Spawn surrounding vehicles
-        random.shuffle(self.vehicle_spawn_points)
-        count = self.number_of_vehicles
+        self.collision_hist = []
+        self.lidar_data = None
+        self._lidar_ready.clear()
         self.spawned_vehicles = []
+        self.spawned_walkers = []
+        self.walker_controllers = []
         self.used_spawn_points = []
-        
-        if count > 0:
-            for spawn_point in self.vehicle_spawn_points:
-                vehicle = self._try_spawn_random_vehicle_at(spawn_point, number_of_wheels=[4])
-                if vehicle:
-                    self.spawned_vehicles.append(vehicle)  # Record the spawned vehicle
-                    self.used_spawn_points.append(spawn_point)  # Mark spawn point as used
-                    count -= 1
-                if count <= 0:
-                    break
-        # print(f"Surrounding vehicles number is {len(self.spawned_vehicles)}")
 
-        # Spawn pedestrians
-        random.shuffle(self.walker_spawn_points)
-        count = self.number_of_walkers
-        
-        if count > 0:
-            for spawn_point in self.walker_spawn_points:
-                if self._try_spawn_random_walker_at(spawn_point):
-                    count -= 1
-                if count <= 0:
-                    break
-        
-        # Try random spawn points until all pedestrians are spawned
-        while count > 0:
-            if self._try_spawn_random_walker_at(random.choice(self.walker_spawn_points)):
-                count -= 1
+        # Spawn surrounding vehicles.
+        spawn_points = list(self.vehicle_spawn_points)
+        random.shuffle(spawn_points)
+        remaining_vehicles = self.number_of_vehicles
+        for spawn_point in spawn_points:
+            if remaining_vehicles <= 0:
+                break
+            vehicle = self._try_spawn_random_vehicle_at(spawn_point, number_of_wheels=[4])
+            if vehicle is not None:
+                self.spawned_vehicles.append(vehicle)
+                self.used_spawn_points.append(spawn_point)
+                remaining_vehicles -= 1
 
-        # Get actors' polygon list
-        # Calculate and collect the bounding polygons (e.g., four corners) of surrounding vehicles and pedestrians
+        # Spawn walkers with a bounded retry count. Navigation can legitimately
+        # return no location, so an unbounded loop would hang reset forever.
+        remaining_walkers = self.number_of_walkers
+        walker_points = list(self.walker_spawn_points)
+        random.shuffle(walker_points)
+        for spawn_point in walker_points:
+            if remaining_walkers <= 0:
+                break
+            if self._try_spawn_random_walker_at(spawn_point):
+                remaining_walkers -= 1
+
+        walker_attempts = 0
+        max_walker_attempts = max(20, self.number_of_walkers * 20)
+        while remaining_walkers > 0 and walker_attempts < max_walker_attempts:
+            walker_attempts += 1
+            location = self.world.get_random_location_from_navigation()
+            if location is None:
+                continue
+            transform = carla.Transform(location)
+            if self._try_spawn_random_walker_at(transform):
+                remaining_walkers -= 1
+        if remaining_walkers > 0:
+            print(f'[WARN] Failed to spawn {remaining_walkers} requested walkers.')
+
+        # try_spawn_actor already rejects occupied spawn points, so there is
+        # no need to query and polygonize every actor in a shared world.
         self.vehicle_polygons = []
-        vehicle_poly_dict = self._get_actor_polygons('vehicle.*')
-        self.vehicle_polygons.append(vehicle_poly_dict)
-        
         self.walker_polygons = []
-        walker_poly_dict = self._get_actor_polygons('walker.*')
-        self.walker_polygons.append(walker_poly_dict)
 
-        # Spawn the ego vehicle
-        ego_spawn_times = 0
-        while True:
-            if ego_spawn_times > self.max_ego_spawn_times:
-                self.reset()  # If failed too many times, reset the environment
-        
-            # Select a spawn point for the ego vehicle by excluding locations used by nearby vehicles
-            available_spawn_points = [
-                sp for sp in self.vehicle_spawn_points if sp not in self.used_spawn_points
-            ]
-            
-            if len(available_spawn_points) > 0:
-                transform = random.choice(available_spawn_points)  # Choose a spawn point not used by nearby vehicles
-            else:
-                transform = random.choice(self.vehicle_spawn_points)  # Fallback: use any spawn point
-        
-            # Try to spawn the ego vehicle at the selected location
+        if not self.vehicle_spawn_points:
+            self._destroy_owned_actors()
+            raise RuntimeError('The current CARLA map has no vehicle spawn points.')
+
+        available_spawn_points = [
+            sp for sp in self.vehicle_spawn_points if sp not in self.used_spawn_points
+        ] or list(self.vehicle_spawn_points)
+
+        for _ in range(self.max_ego_spawn_times):
+            transform = random.choice(available_spawn_points)
             if self._try_spawn_ego_vehicle_at(transform):
-                break  # Successfully spawned the ego vehicle
-            else:
-                ego_spawn_times += 1  # Retry counter
-                time.sleep(0.1)  # Small delay before retrying
+                break
+            time.sleep(0.05)
+        else:
+            self._destroy_owned_actors()
+            raise RuntimeError(
+                f'Failed to spawn ego vehicle after {self.max_ego_spawn_times} attempts.'
+            )
 
-        if self.traffic == 'off':
-            # Set all traffic lights to green and freeze them
-            for actor in self.world.get_actors().filter('traffic.traffic_light*'):
+        # Save traffic-light states before modifying them so close/reset can
+        # restore a shared CARLA world.
+        self._traffic_light_states = []
+        for actor in self.world.get_actors().filter('traffic.traffic_light*'):
+            was_frozen = actor.is_frozen() if hasattr(actor, 'is_frozen') else False
+            self._traffic_light_states.append((actor, actor.get_state(), was_frozen))
+            if self.traffic == 'off':
                 actor.set_state(carla.TrafficLightState.Green)
                 actor.freeze(True)
-        elif self.traffic == 'on':
-            # Allow traffic lights to work normally
-            for actor in self.world.get_actors().filter('traffic.traffic_light*'):
+            elif self.traffic == 'on':
                 actor.freeze(False)
 
-        # Add collision sensor
-        self.collision_sensor = self.world.spawn_actor(
-            self.collision_bp,
-            carla.Transform(),  # Attach at the center of the ego vehicle (no offset)
-            attach_to=self.ego
-        )
-        
-        # Start listening for collision events
-        self.collision_sensor.listen(
-            lambda event: get_collision_hist(event)  # When a collision event happens, pass the event to get_collision_hist()
-        )
-
         def get_collision_hist(event):
-            impulse = event.normal_impulse  # Get the collision impulse (a 3D vector)
-            intensity = np.sqrt(impulse.x**2 + impulse.y**2 + impulse.z**2)  # Calculate collision intensity (vector norm)
-            self.collision_hist.append(intensity)  # Record the collision intensity
+            impulse = event.normal_impulse
+            intensity = np.sqrt(impulse.x**2 + impulse.y**2 + impulse.z**2)
+            self.collision_hist.append(intensity)
             if len(self.collision_hist) > self.collision_hist_l:
-                self.collision_hist.pop(0)  # Keep only the latest collision records (FIFO)
-        
-        # Initialize collision history list
-        # Clear collision history after each episode because in gym-carla setup,
-        # a collision typically triggers episode termination and reset.
-        self.collision_hist = []
+                self.collision_hist.pop(0)
 
-        # Add lidar sensor
-        self.lidar_sensor = self.world.spawn_actor(self.lidar_bp, self.lidar_trans, attach_to=self.ego)
-        self.lidar_sensor.listen(lambda data: get_lidar_data(data))
         def get_lidar_data(data):
             self.lidar_data = data
+            self._lidar_ready.set()
 
-        # Update timesteps
-        self.time_step = 1  # Indicates a new episode has started
-        self.reset_step += 1  # Count how many resets have occurred
-        
-        # Enable autopilot for all surrounding vehicles
+        self.collision_sensor = self.world.spawn_actor(
+            self.collision_bp,
+            carla.Transform(),
+            attach_to=self.ego,
+        )
+        self._register_actor(self.collision_sensor)
+        self.collision_sensor.listen(get_collision_hist)
+
+        self.lidar_sensor = self.world.spawn_actor(
+            self.lidar_bp,
+            self.lidar_trans,
+            attach_to=self.ego,
+        )
+        self._register_actor(self.lidar_sensor)
+        self.lidar_sensor.listen(get_lidar_data)
+
+        self.time_step = 0
+        self.reset_step += 1
+
         for vehicle in self.spawned_vehicles:
-            vehicle.set_autopilot()
-        
-        self._set_synchronous_mode(True)  # Switch to synchronous mode for simulation
-        self.world.tick()  # Advance the simulation by one tick
-        
-        return self._get_obs()  # Return the initial observation after reset
+            vehicle.set_autopilot(True, self.traffic_manager_port)
+
+        self._set_synchronous_mode(True)
+        self._tick_world(wait_for_lidar=True)
+        return self._get_obs()
 
     def step(self, action):
-        throttle = float(np.clip(action[0], 0.0, 1.0))
-        steer    = float(np.clip(action[1], -1.0, 1.0))
-        brake    = float(np.clip(action[2], 0.0, 1.0))
+        if self.ego is None:
+            raise RuntimeError('Environment must be reset before step().')
 
-        # Apply control
+        self.ego.set_autopilot(False, self.traffic_manager_port)
+        throttle = float(np.clip(action[0], 0.0, 1.0))
+        steer = float(np.clip(action[1], -1.0, 1.0))
+        brake = float(np.clip(action[2], 0.0, 1.0))
         control = carla.VehicleControl(throttle=throttle, steer=steer, brake=brake)
         self.ego.apply_control(control)
+        self._tick_world(wait_for_lidar=True)
+        return self._finish_step()
 
-        self.world.tick()
+    def step_autopilot(self):
+        """Advance one step under Traffic Manager and return the executed action.
 
-        # Set spectator (camera) view
+        Reading get_control() before a tick returns a stale control. This method
+        ticks first and then records the control that produced the transition.
+        """
+        if self.ego is None:
+            raise RuntimeError('Environment must be reset before step_autopilot().')
+
+        self.ego.set_autopilot(True, self.traffic_manager_port)
+        self._tick_world(wait_for_lidar=True)
+        control = self.ego.get_control()
+        action = np.array(
+            [control.throttle, control.steer, control.brake], dtype=np.float32
+        )
+        obs, reward, cost, done, info = self._finish_step()
+        return obs, reward, cost, done, info, action
+
+    def _tick_world(self, wait_for_lidar=False):
+        if wait_for_lidar and self.lidar_sensor is not None:
+            self._lidar_ready.clear()
+        frame = self.world.tick()
+        if wait_for_lidar and self.lidar_sensor is not None:
+            if not self._lidar_ready.wait(timeout=max(2.0, self.dt * 5.0)):
+                print(
+                    f'[WARN] LiDAR frame was not received for world frame {frame}; '
+                    'using the latest available scan.'
+                )
+        return frame
+
+    def _finish_step(self):
         spectator = self.world.get_spectator()
         transform = self.ego.get_transform()
         if self.view_mode == 'top':
-            # Top-down view (bird's eye)
             spectator.set_transform(
                 carla.Transform(
                     transform.location + carla.Location(z=40),
-                    carla.Rotation(pitch=-90)
+                    carla.Rotation(pitch=-90),
                 )
             )
         elif self.view_mode == 'follow':
-            # Follow view (behind and above the ego vehicle)
-            cam_location = transform.transform(carla.Location(x=-6.0, z=3.0))  # 6 meters behind, 3 meters above
-            cam_rotation = carla.Rotation(pitch=-10, yaw=transform.rotation.yaw, roll=0)
+            cam_location = transform.transform(carla.Location(x=-6.0, z=3.0))
+            cam_rotation = carla.Rotation(
+                pitch=-10, yaw=transform.rotation.yaw, roll=0
+            )
             spectator.set_transform(carla.Transform(cam_location, cam_rotation))
 
-        # Update timesteps
         self.time_step += 1
         self.total_step += 1
 
         obs = self._get_obs()
-        done = self._terminal()
+        done = self._terminal(obs)
         reward = self._get_reward(obs, done)
         cost = self._get_cost(obs)
-
-        # state information
         info = {
-          'is_collision': self._is_collision,
-          'is_off_road': self._is_off_road
+            'is_collision': self._is_collision,
+            'is_off_road': self._is_off_road,
         }
-        return (obs, reward, cost, done, info)
+        return obs, reward, cost, done, info
 
     def _create_vehicle_bluepprint(self, actor_filter, color=None, number_of_wheels=[4]):
         """Create a vehicle blueprint based on the given filter and wheel number.
@@ -343,8 +371,12 @@ class CarlaEnv(gym.Env):
                 True to enable synchronous mode (server waits for client each frame),
                 False to disable and run in asynchronous mode (default is True).
         """
-        self.settings.synchronous_mode = synchronous  # Set the synchronous mode
-        self.world.apply_settings(self.settings)  # Apply the updated settings to the world
+        self.settings.synchronous_mode = synchronous
+        self.world.apply_settings(self.settings)
+        try:
+            self.traffic_manager.set_synchronous_mode(synchronous)
+        except RuntimeError as exc:
+            print(f'[WARN] Failed to update Traffic Manager sync mode: {exc}')
 
     def _try_spawn_random_vehicle_at(self, transform, number_of_wheels=[4]):
         """Try to spawn a surrounding vehicle at a specific transform.
@@ -373,8 +405,9 @@ class CarlaEnv(gym.Env):
     
         # Try to spawn the vehicle
         vehicle = self.world.try_spawn_actor(blueprint, transform)
-    
-        return vehicle if vehicle is not None else None
+        if vehicle is not None:
+            self._register_actor(vehicle)
+        return vehicle
 
     def _try_spawn_random_walker_at(self, transform):
         """Try to spawn a walker at a specific transform with a random blueprint.
@@ -398,54 +431,37 @@ class CarlaEnv(gym.Env):
         if walker_actor is not None:
             # Spawn a controller for the walker
             walker_controller_bp = self.world.get_blueprint_library().find('controller.ai.walker')
-            walker_controller_actor = self.world.spawn_actor(walker_controller_bp, carla.Transform(), walker_actor)
-    
-            # Start the controller to control the walker
+            try:
+                walker_controller_actor = self.world.spawn_actor(
+                    walker_controller_bp, carla.Transform(), walker_actor
+                )
+            except RuntimeError:
+                walker_actor.destroy()
+                return False
+
+            self._register_actor(walker_actor)
+            self._register_actor(walker_controller_actor)
+            self.spawned_walkers.append(walker_actor)
+            self.walker_controllers.append(walker_controller_actor)
             walker_controller_actor.start()
-    
-            # Move the walker to a random location
-            walker_controller_actor.go_to_location(self.world.get_random_location_from_navigation())
-    
-            # Set a random walking speed between 1 m/s and 2 m/s (default is 1.4 m/s)
+
+            target = self.world.get_random_location_from_navigation()
+            if target is not None:
+                walker_controller_actor.go_to_location(target)
             walker_controller_actor.set_max_speed(1 + random.random())
-    
-            return True  # Spawn and initialization successful
+            return True
     
         return False  # Failed to spawn
 
     def _try_spawn_ego_vehicle_at(self, transform):
-        """Try to spawn the ego vehicle at a specific transform.
-    
-        Args:
-            transform (carla.Transform): Target location and orientation.
-    
-        Returns:
-            Bool: True if spawn is successful, False otherwise.
-        """
-        vehicle = None
-        overlap = False
-    
-        # Check if ego position overlaps with surrounding vehicles
-        for idx, poly in self.vehicle_polygons[-1].items():  # Use .items() to iterate over dict keys and values
-            poly_center = np.mean(poly, axis=0)
-            ego_center = np.array([transform.location.x, transform.location.y])
-            dis = np.linalg.norm(poly_center - ego_center)
-    
-            if dis > 8:
-                continue
-            else:
-                overlap = True
-                break
-    
-        # If no overlap, try to spawn the ego vehicle
-        if not overlap:
-            vehicle = self.world.try_spawn_actor(self.ego_bp, transform)
-    
-        if vehicle is not None:
-            self.ego = vehicle
-            return True
-    
-        return False
+        """Try to spawn the ego vehicle at a specific transform."""
+        vehicle = self.world.try_spawn_actor(self.ego_bp, transform)
+        if vehicle is None:
+            return False
+
+        self.ego = vehicle
+        self._register_actor(vehicle)
+        return True
 
     def _get_actor_polygons(self, filt):
         """Get the bounding box polygon of actors.
@@ -535,7 +551,8 @@ class CarlaEnv(gym.Env):
         ego_yaw = np.deg2rad(ego_transform.rotation.yaw)
     
         # Traverse all point clouds
-        for detection in self.lidar_data:
+        lidar_points = self.lidar_data if self.lidar_data is not None else ()
+        for detection in lidar_points:
             x = detection.point.x
             y = detection.point.y
     
@@ -778,7 +795,7 @@ class CarlaEnv(gym.Env):
     
         return cost
 
-    def _terminal(self):
+    def _terminal(self, obs=None):
         ego_transform = self.ego.get_transform()
         ego_x = ego_transform.location.x
         ego_y = ego_transform.location.y
@@ -823,7 +840,9 @@ class CarlaEnv(gym.Env):
                 return True
     
         # 6. Deviation too far from lane center
-        lane_width, lateral_offset = self._get_obs()['lane_info']
+        if obs is None:
+            obs = self._get_obs()
+        lane_width, lateral_offset = obs['lane_info']
         if not waypoint.is_intersection:
             if lateral_offset > lane_width / 2 + 1.0:
                 self._is_off_road = True
@@ -832,26 +851,60 @@ class CarlaEnv(gym.Env):
     
         return False
 
-    def _clear_all_actors(self, actor_filters):
-        """Clear (destroy) all actors matching the given filter patterns.
-    
-        Args:
-            actor_filters (list): A list of filter strings, e.g., ['vehicle.*', 'walker.*', 'sensor.*'].
-        """
-        for actor_filter in actor_filters:
-            for actor in self.world.get_actors().filter(actor_filter):
-                try:
-                    # If the actor is a sensor, stop it before destroying
-                    if 'sensor' in actor.type_id:
-                        actor.stop()
-                    actor.destroy()
-                except:
-                    pass  # Ignore any errors during destruction
+    def _register_actor(self, actor):
+        if actor is not None:
+            self._owned_actors.append(actor)
+        return actor
 
+    def _destroy_owned_actors(self):
+        for actor in reversed(self._owned_actors):
+            try:
+                if not actor.is_alive:
+                    continue
+                if 'controller.ai.walker' in actor.type_id:
+                    actor.stop()
+                elif 'sensor' in actor.type_id:
+                    actor.stop()
+                actor.destroy()
+            except (RuntimeError, AttributeError):
+                pass
 
+        self._owned_actors = []
+        self.collision_sensor = None
+        self.lidar_sensor = None
+        self.ego = None
+        self.spawned_vehicles = []
+        self.spawned_walkers = []
+        self.walker_controllers = []
 
+    def _restore_traffic_lights(self):
+        for actor, state, was_frozen in self._traffic_light_states:
+            try:
+                if actor.is_alive:
+                    actor.set_state(state)
+                    actor.freeze(was_frozen)
+            except (RuntimeError, AttributeError):
+                pass
+        self._traffic_light_states = []
 
+    def close(self):
+        if self._closed:
+            return
 
-
-
-
+        try:
+            try:
+                self._set_synchronous_mode(False)
+            except RuntimeError:
+                pass
+            self._restore_traffic_lights()
+            self._destroy_owned_actors()
+        finally:
+            try:
+                self.world.apply_settings(self._original_settings)
+            except RuntimeError:
+                pass
+            try:
+                self.traffic_manager.set_synchronous_mode(False)
+            except RuntimeError:
+                pass
+            self._closed = True

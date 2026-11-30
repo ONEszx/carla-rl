@@ -1,0 +1,68 @@
+{
+  "variants": [
+    "active_no_novelty",
+    "active_no_cost",
+    "active_no_decoupling"
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "runs": [
+    {
+      "variant": "active_no_novelty",
+      "seed": 0,
+      "output": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_novelty\\seed_0",
+      "returncode": 0
+    },
+    {
+      "variant": "active_no_novelty",
+      "seed": 1,
+      "output": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_novelty\\seed_1",
+      "returncode": 0
+    },
+    {
+      "variant": "active_no_novelty",
+      "seed": 2,
+      "output": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_novelty\\seed_2",
+      "returncode": 0
+    },
+    {
+      "variant": "active_no_cost",
+      "seed": 0,
+      "output": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_cost\\seed_0",
+      "returncode": 0
+    },
+    {
+      "variant": "active_no_cost",
+      "seed": 1,
+      "output": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_cost\\seed_1",
+      "returncode": 0
+    },
+    {
+      "variant": "active_no_cost",
+      "seed": 2,
+      "output": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_cost\\seed_2",
+      "returncode": 0
+    },
+    {
+      "variant": "active_no_decoupling",
+      "seed": 0,
+      "output": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_decoupling\\seed_0",
+      "returncode": 0
+    },
+    {
+      "variant": "active_no_decoupling",
+      "seed": 1,
+      "output": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_decoupling\\seed_1",
+      "returncode": 0
+    },
+    {
+      "variant": "active_no_decoupling",
+      "seed": 2,
+      "output": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_decoupling\\seed_2",
+      "returncode": 0
+    }
+  ]
+}

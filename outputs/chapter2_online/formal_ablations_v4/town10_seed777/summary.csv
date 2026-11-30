@@ -1,0 +1,13 @@
+﻿method,avg_reward,avg_cost,avg_steps,collision_rate,offroad_rate
+active_no_cost_seed_0,1550.07,0.09,300.0,0.0,0.0
+active_no_cost_seed_1,1329.51,0.01,300.0,0.0,0.0
+active_no_cost_seed_2,1576.22,0.13,300.0,0.0,0.0
+active_no_decoupling_seed_0,1615.41,0.15,300.0,0.0,0.0
+active_no_decoupling_seed_1,1323.43,0.05,300.0,0.0,0.0
+active_no_decoupling_seed_2,1455.2,0.1,300.0,0.0,0.0
+active_no_novelty_seed_0,1618.44,0.08,300.0,0.0,0.0
+active_no_novelty_seed_1,1532.36,0.0,300.0,0.0,0.0
+active_no_novelty_seed_2,1500.78,0.2,300.0,0.0,0.0
+v4_s0,1405.59,0.03,300.0,0.0,0.0
+v4_s1,1412.44,0.22,300.0,0.0,0.0
+v4_s2,1637.26,0.27,300.0,0.0,0.0

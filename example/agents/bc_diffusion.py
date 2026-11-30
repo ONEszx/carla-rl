@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import copy
+import os
 import numpy as np
 import torch
 import torch.nn as nn
@@ -64,6 +65,7 @@ class Diffusion_BC(object):
         return action.cpu().data.numpy().flatten()
 
     def save_model(self, dir, id=None):
+        os.makedirs(dir, exist_ok=True)
         if id is not None:
             torch.save(self.actor.state_dict(), f'{dir}/actor_{id}.pth')
         else:
@@ -71,7 +73,7 @@ class Diffusion_BC(object):
 
     def load_model(self, dir, id=None):
         if id is not None:
-            self.actor.load_state_dict(torch.load(f'{dir}/actor_{id}.pth'))
+            self.actor.load_state_dict(torch.load(f'{dir}/actor_{id}.pth', map_location=self.device))
         else:
-            self.actor.load_state_dict(torch.load(f'{dir}/actor.pth'))
+            self.actor.load_state_dict(torch.load(f'{dir}/actor.pth', map_location=self.device))
 

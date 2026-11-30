@@ -1,0 +1,16 @@
+State dim: 307
+Latent dim: 64
+Epochs: 5
+Batch size: 256
+Learning rate: 0.001
+Temperature: 0.07
+Neighbor window: 5
+Total steps: 600
+Device: cuda
+
+Loss per epoch:
+  Epoch 1: 0.531167
+  Epoch 2: 0.327146
+  Epoch 3: 0.292619
+  Epoch 4: 0.274218
+  Epoch 5: 0.266187

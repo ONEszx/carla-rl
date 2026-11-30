@@ -1,0 +1,142 @@
+{
+  "no_cost": {
+    "reward": 1553.7011111111108,
+    "cost": 0.10222222222222221,
+    "steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0,
+    "episodes": 27,
+    "reward_std_episode": 152.35345365637644,
+    "cost_std_episode": 0.12122240632354976,
+    "per_training_seed": [
+      {
+        "reward": 1572.6311111111108,
+        "cost": 0.10222222222222223,
+        "steps": 300.0,
+        "collision_rate": 0.0,
+        "offroad_rate": 0.0
+      },
+      {
+        "reward": 1491.2566666666667,
+        "cost": 0.05333333333333333,
+        "steps": 300.0,
+        "collision_rate": 0.0,
+        "offroad_rate": 0.0
+      },
+      {
+        "reward": 1597.2155555555555,
+        "cost": 0.15111111111111108,
+        "steps": 300.0,
+        "collision_rate": 0.0,
+        "offroad_rate": 0.0
+      }
+    ],
+    "reward_std_train_seed": 55.45791385043228,
+    "cost_std_train_seed": 0.04888888888888888
+  },
+  "no_decoupling": {
+    "reward": 1336.128148148148,
+    "cost": 2.357037037037037,
+    "steps": 281.85185185185185,
+    "collision_rate": 0.1111111111111111,
+    "offroad_rate": 0.0,
+    "episodes": 27,
+    "reward_std_episode": 392.26751586166927,
+    "cost_std_episode": 6.359595908071528,
+    "per_training_seed": [
+      {
+        "reward": 1606.0366666666666,
+        "cost": 0.26,
+        "steps": 300.0,
+        "collision_rate": 0.0,
+        "offroad_rate": 0.0
+      },
+      {
+        "reward": 1117.9844444444445,
+        "cost": 2.302222222222222,
+        "steps": 275.44444444444446,
+        "collision_rate": 0.1111111111111111,
+        "offroad_rate": 0.0
+      },
+      {
+        "reward": 1284.3633333333335,
+        "cost": 4.508888888888889,
+        "steps": 270.1111111111111,
+        "collision_rate": 0.2222222222222222,
+        "offroad_rate": 0.0
+      }
+    ],
+    "reward_std_train_seed": 248.10973367367384,
+    "cost_std_train_seed": 2.124974751726065
+  },
+  "no_novelty": {
+    "reward": 1505.7855555555554,
+    "cost": 1.5674074074074074,
+    "steps": 288.51851851851853,
+    "collision_rate": 0.07407407407407407,
+    "offroad_rate": 0.0,
+    "episodes": 27,
+    "reward_std_episode": 300.98962538130695,
+    "cost_std_episode": 5.323187009961226,
+    "per_training_seed": [
+      {
+        "reward": 1665.9422222222222,
+        "cost": 0.05111111111111111,
+        "steps": 300.0,
+        "collision_rate": 0.0,
+        "offroad_rate": 0.0
+      },
+      {
+        "reward": 1534.14,
+        "cost": 0.026666666666666665,
+        "steps": 300.0,
+        "collision_rate": 0.0,
+        "offroad_rate": 0.0
+      },
+      {
+        "reward": 1317.2744444444443,
+        "cost": 4.624444444444444,
+        "steps": 265.55555555555554,
+        "collision_rate": 0.2222222222222222,
+        "offroad_rate": 0.0
+      }
+    ],
+    "reward_std_train_seed": 176.05478040921895,
+    "cost_std_train_seed": 2.647499946568118
+  },
+  "v4": {
+    "reward": 1500.0733333333337,
+    "cost": 0.18777777777777777,
+    "steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0,
+    "episodes": 27,
+    "reward_std_episode": 150.70592421105312,
+    "cost_std_episode": 0.22716197767796464,
+    "per_training_seed": [
+      {
+        "reward": 1486.7633333333333,
+        "cost": 0.03666666666666666,
+        "steps": 300.0,
+        "collision_rate": 0.0,
+        "offroad_rate": 0.0
+      },
+      {
+        "reward": 1406.4955555555557,
+        "cost": 0.33444444444444443,
+        "steps": 300.0,
+        "collision_rate": 0.0,
+        "offroad_rate": 0.0
+      },
+      {
+        "reward": 1606.961111111111,
+        "cost": 0.1922222222222222,
+        "steps": 300.0,
+        "collision_rate": 0.0,
+        "offroad_rate": 0.0
+      }
+    ],
+    "reward_std_train_seed": 100.89339332210685,
+    "cost_std_train_seed": 0.14893863182325368
+  }
+}

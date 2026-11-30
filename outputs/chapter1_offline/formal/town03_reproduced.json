@@ -1,0 +1,35 @@
+{
+  "baseline": {
+    "reward": 911.9933333333333,
+    "cost": 6.086666666666666,
+    "steps": 269.6666666666667,
+    "collision_rate": 0.111,
+    "offroad_rate": 0.111,
+    "evaluation_seeds": 3,
+    "episodes": 9,
+    "reward_std_evaluation_seed": 214.29811019543152,
+    "cost_std_evaluation_seed": 3.9238926251024413
+  },
+  "encoder_only": {
+    "reward": 1227.4633333333334,
+    "cost": 1.16,
+    "steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0,
+    "evaluation_seeds": 3,
+    "episodes": 9,
+    "reward_std_evaluation_seed": 324.3109640967035,
+    "cost_std_evaluation_seed": 0.5507267925205745
+  },
+  "full": {
+    "reward": 1189.5433333333333,
+    "cost": 0.5533333333333333,
+    "steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0,
+    "evaluation_seeds": 3,
+    "episodes": 9,
+    "reward_std_evaluation_seed": 373.0754677452449,
+    "cost_std_evaluation_seed": 0.07094598884597587
+  }
+}

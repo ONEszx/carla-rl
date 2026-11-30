@@ -58,6 +58,21 @@ class HDF5Dataset(Dataset):
             with h5py.File(hdf5_path, "r") as hf:
                 self._all_states = hf[observations_key][:].astype(np.float32)
 
+        if episode_ids is not None:
+            episode_ids = np.asarray(episode_ids).reshape(-1)
+            if len(episode_ids) != self.N:
+                raise ValueError(
+                    f"episode_ids length {len(episode_ids)} does not match "
+                    f"dataset length {self.N} for {hdf5_path}."
+                )
+        if timesteps is not None:
+            timesteps = np.asarray(timesteps).reshape(-1)
+            if len(timesteps) != self.N:
+                raise ValueError(
+                    f"timesteps length {len(timesteps)} does not match "
+                    f"dataset length {self.N} for {hdf5_path}."
+                )
+
         self.episode_ids = episode_ids
         self.timesteps = timesteps
 
@@ -124,6 +139,16 @@ class HDF5Dataset(Dataset):
         """
         with h5py.File(self.hdf5_path, "r") as hf:
             return hf[self.observations_key][idx]
+
+    def get_field_batch(self, key: str, indices: np.ndarray) -> np.ndarray:
+        """Read an arbitrary transition field using the same stable indexing path."""
+        indices = np.atleast_1d(np.asarray(indices, dtype=np.int64)).reshape(-1)
+        unique_idx, inverse = np.unique(indices, return_inverse=True)
+        with h5py.File(self.hdf5_path, "r") as hf:
+            if key not in hf:
+                raise KeyError(f"Dataset field '{key}' is missing from {self.hdf5_path}.")
+            values = hf[key][unique_idx]
+        return np.asarray(values)[inverse]
 
     def get_states_batch(self, indices: np.ndarray) -> np.ndarray:
         """
@@ -233,45 +258,58 @@ class ContrastiveBatchConstructor:
         """
         batch_size = len(anchor_indices)
 
-        # --- Positive samples: temporal neighbors ---
+        # --- Positive samples: random temporal neighbors within the window ---
         pos_indices = np.zeros(batch_size, dtype=np.int64)
         for i, idx in enumerate(anchor_indices):
+            idx = int(idx)
             ep_start, ep_end = self._get_episode_range(idx)
-            # Pick one neighbor: prefer i+1 if not at end, else i-1
-            if idx < ep_end:
-                pos_indices[i] = idx + 1
-            elif idx > ep_start:
-                pos_indices[i] = idx - 1
-            else:
-                # Singleton episode, use random
-                pos_indices[i] = np.random.randint(ep_start, ep_end + 1)
+            pos_start = max(ep_start, idx - self.neighbor_window)
+            pos_end = min(ep_end, idx + self.neighbor_window)
+            candidates = list(range(pos_start, idx)) + list(range(idx + 1, pos_end + 1))
+            pos_indices[i] = int(np.random.choice(candidates)) if candidates else idx
 
-        # --- Negative sample indices ---
+        if self.num_negatives == 0:
+            anchors_np = self.dataset.get_states_batch(anchor_indices)
+            positives_np = self.dataset.get_states_batch(pos_indices)
+            return anchors_np, positives_np, None
+
+        # --- Negative samples: other episodes or temporally distant states ---
+        # Sampling from the complete dataset also implements the documented
+        # cross-episode negatives. A contiguous forbidden interval makes the
+        # mapping efficient even for million-transition datasets.
         neg_indices = np.zeros((batch_size, self.num_negatives), dtype=np.int64)
         for i, idx in enumerate(anchor_indices):
+            idx = int(idx)
             ep_start, ep_end = self._get_episode_range(idx)
-
             if self.exclude_neighbors:
-                neighbor_start = max(ep_start, idx - self.neighbor_window)
-                neighbor_end = min(ep_end, idx + self.neighbor_window)
-                valid_pool = list(range(ep_start, neighbor_start)) + list(range(neighbor_end + 1, ep_end + 1))
+                forbidden_start = max(ep_start, idx - self.neighbor_window)
+                forbidden_end = min(ep_end, idx + self.neighbor_window)
             else:
-                valid_pool = list(range(ep_start, ep_end + 1))
+                forbidden_start = idx
+                forbidden_end = idx
 
-            if idx in valid_pool:
-                valid_pool.remove(idx)
+            forbidden_count = forbidden_end - forbidden_start + 1
+            valid_count = self.N - forbidden_count
+            if valid_count <= 0:
+                # A singleton dataset has no true negative. Reusing the anchor
+                # avoids a crash while making the degenerate case explicit.
+                neg_indices[i].fill(idx)
+                continue
 
-            if len(valid_pool) >= self.num_negatives:
-                neg_indices[i] = np.random.choice(valid_pool, size=self.num_negatives, replace=False)
-            else:
-                neg_indices[i] = np.random.choice(valid_pool, size=self.num_negatives, replace=True)
+            ranks = np.random.choice(
+                valid_count,
+                size=self.num_negatives,
+                replace=valid_count < self.num_negatives,
+            )
+            neg_indices[i] = np.where(
+                ranks < forbidden_start,
+                ranks,
+                ranks + forbidden_count,
+            )
 
         # --- Batch fetch (ONE HDF5 read per category, not one per sample) ---
         anchors_np = self.dataset.get_states_batch(anchor_indices)
         positives_np = self.dataset.get_states_batch(pos_indices)
-
-        if self.num_negatives == 0:
-            return anchors_np, positives_np, None
 
         # Read all negatives in ONE HDF5 read per batch
         neg_flat_indices = neg_indices.reshape(-1)

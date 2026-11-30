@@ -1,0 +1,15 @@
+﻿Date=2026-11-29
+Dataset=data/easycarla_offline_dataset.hdf5
+Representation epochs=5
+Representation batches_per_epoch=120
+Representation batch_size=256
+Representation negatives=64
+Action loss weight=1.0
+Policy feature mode=raw_plus_latent
+Offline epochs=100
+Offline steps_per_epoch=1000
+Offline batch_size=128
+Priority power=1.0
+Priority uniform mix=0.5
+Priority warmup epochs=5
+Seed=0

@@ -1,0 +1,92 @@
+{
+  "active_no_cost_seed_0": {
+    "run_dir": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_cost\\seed_0",
+    "selected_epoch": 5,
+    "reward": 1015.653183399234,
+    "cost": 0.0,
+    "selection_score": 1015.653183399234,
+    "cost_weight": 20.0,
+    "rule": "argmax(reward - cost_weight * cost)",
+    "history_path": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_cost\\seed_0\\online_training_history.npz"
+  },
+  "active_no_cost_seed_1": {
+    "run_dir": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_cost\\seed_1",
+    "selected_epoch": 5,
+    "reward": 1025.2898707725963,
+    "cost": 0.05325925350189209,
+    "selection_score": 1024.2246857025584,
+    "cost_weight": 20.0,
+    "rule": "argmax(reward - cost_weight * cost)",
+    "history_path": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_cost\\seed_1\\online_training_history.npz"
+  },
+  "active_no_cost_seed_2": {
+    "run_dir": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_cost\\seed_2",
+    "selected_epoch": 5,
+    "reward": 982.4536479630406,
+    "cost": 0.20541441440582275,
+    "selection_score": 978.3453596749241,
+    "cost_weight": 20.0,
+    "rule": "argmax(reward - cost_weight * cost)",
+    "history_path": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_cost\\seed_2\\online_training_history.npz"
+  },
+  "active_no_decoupling_seed_0": {
+    "run_dir": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_decoupling\\seed_0",
+    "selected_epoch": 5,
+    "reward": 1021.5224774416711,
+    "cost": 0.3867682218551636,
+    "selection_score": 1013.7871130045678,
+    "cost_weight": 20.0,
+    "rule": "argmax(reward - cost_weight * cost)",
+    "history_path": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_decoupling\\seed_0\\online_training_history.npz"
+  },
+  "active_no_decoupling_seed_1": {
+    "run_dir": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_decoupling\\seed_1",
+    "selected_epoch": 4,
+    "reward": 955.0664624241807,
+    "cost": 0.0,
+    "selection_score": 955.0664624241807,
+    "cost_weight": 20.0,
+    "rule": "argmax(reward - cost_weight * cost)",
+    "history_path": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_decoupling\\seed_1\\online_training_history.npz"
+  },
+  "active_no_decoupling_seed_2": {
+    "run_dir": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_decoupling\\seed_2",
+    "selected_epoch": 1,
+    "reward": 951.8276392278235,
+    "cost": 0.0005680322647094727,
+    "selection_score": 951.8162785825293,
+    "cost_weight": 20.0,
+    "rule": "argmax(reward - cost_weight * cost)",
+    "history_path": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_decoupling\\seed_2\\online_training_history.npz"
+  },
+  "active_no_novelty_seed_0": {
+    "run_dir": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_novelty\\seed_0",
+    "selected_epoch": 5,
+    "reward": 999.2529396744212,
+    "cost": 0.011382818222045898,
+    "selection_score": 999.0252833099803,
+    "cost_weight": 20.0,
+    "rule": "argmax(reward - cost_weight * cost)",
+    "history_path": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_novelty\\seed_0\\online_training_history.npz"
+  },
+  "active_no_novelty_seed_1": {
+    "run_dir": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_novelty\\seed_1",
+    "selected_epoch": 3,
+    "reward": 922.8556419037952,
+    "cost": 0.04304170608520508,
+    "selection_score": 921.9948077820911,
+    "cost_weight": 20.0,
+    "rule": "argmax(reward - cost_weight * cost)",
+    "history_path": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_novelty\\seed_1\\online_training_history.npz"
+  },
+  "active_no_novelty_seed_2": {
+    "run_dir": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_novelty\\seed_2",
+    "selected_epoch": 2,
+    "reward": 974.8256939195994,
+    "cost": 0.08057796955108643,
+    "selection_score": 973.2141345285777,
+    "cost_weight": 20.0,
+    "rule": "argmax(reward - cost_weight * cost)",
+    "history_path": "D:\\pycharm\\carla_code\\part1\\EasyCarla-RL\\outputs\\chapter2_online\\formal_ablations_v4\\active_no_novelty\\seed_2\\online_training_history.npz"
+  }
+}

@@ -145,12 +145,19 @@ class PriorityBuffer:
     def __init__(self, base_buffer, priority_sampler=None):
         self.base = base_buffer
         self.priority_sampler = priority_sampler
+        if (
+            priority_sampler is not None
+            and priority_sampler.priority_scores is not None
+            and len(priority_sampler.priority_scores) != len(base_buffer)
+        ):
+            raise ValueError(
+                f"Priority score count {len(priority_sampler.priority_scores)} "
+                f"does not match replay buffer size {len(base_buffer)}."
+            )
 
     def sample(self, batch_size):
         if self.priority_sampler is not None and self.priority_sampler.is_enabled:
-            N = len(self.base)
             idx = self.priority_sampler.sample_indices(batch_size)
-            idx = np.clip(idx, 0, N - 1)
             return self.base.sample_indices(idx)
         return self.base.sample(batch_size)
 
@@ -244,17 +251,18 @@ class TrainingVisualizer:
         print(f"[SAVED] training_history_{self.ablation_name}.npz")
 
 
-def load_encoder_from_ckpt(ckpt_path, device):
-    from representation.encoder import StateEncoder
+def load_encoder_from_ckpt(ckpt_path, device, feature_mode="latent"):
+    from representation.encoder import build_encoder_from_checkpoint
 
     ckpt = torch.load(ckpt_path, map_location=device)
-    enc_config = ckpt.get("config", {})
-    encoder = StateEncoder(
-        state_dim=enc_config.get("state_dim", 307),
-        latent_dim=enc_config.get("latent_dim", 64),
-        hidden_dim=enc_config.get("hidden_dim", 256),
-    ).to(device)
-    encoder.load_state_dict(ckpt["encoder_state_dict"])
+    encoder, enc_config = build_encoder_from_checkpoint(
+        ckpt, device=device, feature_mode=feature_mode
+    )
+    enc_config = dict(enc_config)
+    enc_config["feature_mode"] = feature_mode
+    enc_config["policy_state_dim"] = (
+        encoder.output_dim if hasattr(encoder, "output_dim") else encoder.latent_dim
+    )
     return encoder, enc_config
 
 
@@ -331,8 +339,10 @@ def train_priority_diffusion_ql(args):
         print("\n[2] Loading encoder checkpoint...")
         sys.stdout.flush()
 
-        encoder_rl, encoder_config = load_encoder_from_ckpt(args.encoder_ckpt, args.device)
-        state_dim = encoder_config.get("latent_dim", 64)
+        encoder_rl, encoder_config = load_encoder_from_ckpt(
+            args.encoder_ckpt, args.device, feature_mode=args.encoder_feature_mode
+        )
+        state_dim = encoder_config["policy_state_dim"]
 
         if args.finetune_encoder:
             encoder_rl.train()
@@ -346,7 +356,9 @@ def train_priority_diffusion_ql(args):
 
         if ablation_cfg["use_priority"]:
             prio_ckpt = args.priority_encoder_ckpt or args.encoder_ckpt
-            encoder_prio, _ = load_encoder_from_ckpt(prio_ckpt, args.device)
+            encoder_prio, _ = load_encoder_from_ckpt(
+                prio_ckpt, args.device, feature_mode="latent"
+            )
             encoder_prio.eval()
             for p in encoder_prio.parameters():
                 p.requires_grad = False
@@ -373,6 +385,7 @@ def train_priority_diffusion_ql(args):
             priority_power=args.priority_power,
             priority_offset=args.priority_offset,
             max_priority_weight=args.max_priority_weight,
+            uniform_mix=args.priority_uniform_mix,
             device=args.device,
         )
         print(f"  {priority_sampler.summary()}")
@@ -477,6 +490,7 @@ def train_priority_diffusion_ql(args):
                 encoder_payload = {
                     "encoder_state_dict": model.encoder.state_dict(),
                     "config": model.encoder.get_config(),
+                    "preprocessing": model.encoder.get_preprocessing_config(),
                     "source_encoder_ckpt": args.encoder_ckpt,
                     "finetuned": args.finetune_encoder,
                     "epoch": epoch,
@@ -509,12 +523,14 @@ def train_priority_diffusion_ql(args):
         f.write(f"encoder_grad_norm={args.encoder_grad_norm}\n")
         f.write(f"priority_path={args.priority_path}\n")
         f.write(f"priority_power={args.priority_power}\n")
+        f.write(f"priority_uniform_mix={args.priority_uniform_mix}\n")
         f.write(f"priority_warmup_epochs={args.priority_warmup_epochs}\n")
         f.write(f"num_epochs={args.num_epochs}\n")
         f.write(f"batch_size={args.batch_size}\n")
         f.write(f"lr={args.lr}\n")
         f.write(f"raw_state_dim={raw_state_dim}\n")
         f.write(f"policy_state_dim={state_dim}\n")
+        f.write(f"encoder_feature_mode={args.encoder_feature_mode}\n")
     print(f"[Config] saved to {config_path}")
 
 
@@ -567,6 +583,13 @@ def parse_args():
              "Defaults to --encoder_ckpt.",
     )
     parser.add_argument(
+        "--encoder_feature_mode",
+        type=str,
+        default="raw_plus_latent",
+        choices=["latent", "raw_plus_latent"],
+        help="Policy representation. raw_plus_latent preserves normalized raw control features and avoids a lossy 64-d bottleneck.",
+    )
+    parser.add_argument(
         "--finetune_encoder",
         action="store_true",
         help="Enable RL encoder finetuning during offline Diffusion QL training.",
@@ -611,6 +634,12 @@ def parse_args():
         type=float,
         default=20.0,
         help="Maximum weight ratio cap to prevent degenerate sampling.",
+    )
+    parser.add_argument(
+        "--priority_uniform_mix",
+        type=float,
+        default=0.5,
+        help="Fraction of uniform replay mixed into priority replay.",
     )
     parser.add_argument(
         "--priority_warmup_epochs",

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="820" viewBox="0 0 1280 820">
+<rect x="0" y="0" width="1280" height="820" fill="#ffffff" />
+<text x="640.0" y="36" font-size="25" text-anchor="middle" font-weight="bold" fill="#0f172a">Chapter 1: Offline RL Formal Results</text>
+<text x="330.0" y="82" font-size="18" text-anchor="middle" font-weight="bold" fill="#0f172a">Town10HD_Opt — Reward</text>
+<line x1="70" y1="350" x2="590" y2="350" stroke="#64748b"/>
+<rect x="147.5" y="189.13725090484516" width="70" height="160.86274909515484" fill="#94a3b8" rx="5"/>
+<text x="182.5" y="181.13725090484516" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">1153.2</text>
+<text x="182.5" y="372" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">Diffusion QL</text>
+<rect x="295.0" y="141.94620490762196" width="70" height="208.05379509237804" fill="#38bdf8" rx="5"/>
+<text x="330.0" y="133.94620490762196" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">1491.4</text>
+<text x="330.0" y="372" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">+ Representation</text>
+<rect x="442.5" y="134.48275862068965" width="70" height="215.51724137931035" fill="#22c55e" rx="5"/>
+<text x="477.5" y="126.48275862068965" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">1544.9</text>
+<text x="477.5" y="372" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">+ Representation + Priority</text>
+<text x="950.0" y="82" font-size="18" text-anchor="middle" font-weight="bold" fill="#0f172a">Town10HD_Opt — Cost (lower is better)</text>
+<line x1="690" y1="350" x2="1210" y2="350" stroke="#64748b"/>
+<rect x="767.5" y="134.48275862068965" width="70" height="215.51724137931035" fill="#94a3b8" rx="5"/>
+<text x="802.5" y="126.48275862068965" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">3.66</text>
+<text x="802.5" y="372" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">Diffusion QL</text>
+<rect x="915.0" y="322.6680197522598" width="70" height="27.331980247740212" fill="#38bdf8" rx="5"/>
+<text x="950.0" y="314.6680197522598" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">0.46</text>
+<text x="950.0" y="372" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">+ Representation</text>
+<rect x="1062.5" y="336.0724598259123" width="70" height="13.927540174087714" fill="#22c55e" rx="5"/>
+<text x="1097.5" y="328.0724598259123" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">0.24</text>
+<text x="1097.5" y="372" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">+ Representation + Priority</text>
+<text x="330.0" y="437" font-size="18" text-anchor="middle" font-weight="bold" fill="#0f172a">Town03 — Cross-map Reward</text>
+<line x1="70" y1="705" x2="590" y2="705" stroke="#64748b"/>
+<rect x="147.5" y="544.8728332861583" width="70" height="160.12716671384166" fill="#94a3b8" rx="5"/>
+<text x="182.5" y="536.8728332861583" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">912.0</text>
+<text x="182.5" y="727" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">Diffusion QL</text>
+<rect x="295.0" y="489.48275862068965" width="70" height="215.51724137931035" fill="#38bdf8" rx="5"/>
+<text x="330.0" y="481.48275862068965" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">1227.5</text>
+<text x="330.0" y="727" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">+ Representation</text>
+<rect x="442.5" y="496.13995408525034" width="70" height="208.86004591474966" fill="#22c55e" rx="5"/>
+<text x="477.5" y="488.13995408525034" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">1189.5</text>
+<text x="477.5" y="727" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">+ Representation + Priority</text>
+<text x="950.0" y="437" font-size="18" text-anchor="middle" font-weight="bold" fill="#0f172a">Town03 — Cross-map Cost (lower is better)</text>
+<line x1="690" y1="705" x2="1210" y2="705" stroke="#64748b"/>
+<rect x="767.5" y="489.48275862068965" width="70" height="215.51724137931035" fill="#94a3b8" rx="5"/>
+<text x="802.5" y="481.48275862068965" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">6.08</text>
+<text x="802.5" y="727" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">Diffusion QL</text>
+<rect x="915.0" y="664.0690410820886" width="70" height="40.93095891791139" fill="#38bdf8" rx="5"/>
+<text x="950.0" y="656.0690410820886" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">1.16</text>
+<text x="950.0" y="727" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">+ Representation</text>
+<rect x="1062.5" y="685.4003677489231" width="70" height="19.599632251076798" fill="#22c55e" rx="5"/>
+<text x="1097.5" y="677.4003677489231" font-size="13" text-anchor="middle" font-weight="bold" fill="#0f172a">0.55</text>
+<text x="1097.5" y="727" font-size="11" text-anchor="middle" font-weight="normal" fill="#0f172a">+ Representation + Priority</text>
+<text x="640.0" y="790" font-size="14" text-anchor="middle" font-weight="normal" fill="#475569">Mean over 3 evaluation seeds × 3 episodes; one trained checkpoint per method (training seed 0).</text>
+</svg>

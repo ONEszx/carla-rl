@@ -48,11 +48,13 @@ class PrioritySampler:
         priority_power: float = 2.0,
         priority_offset: float = 1e-6,
         max_priority_weight: float = 20.0,
+        uniform_mix: float = 0.5,
         device: str = "cpu",
     ):
         self.priority_power = priority_power
         self.priority_offset = priority_offset
         self.max_priority_weight = max_priority_weight
+        self.uniform_mix = float(np.clip(uniform_mix, 0.0, 1.0))
         self.device = device
 
         self.priority_scores: Optional[np.ndarray] = None
@@ -109,12 +111,15 @@ class PrioritySampler:
             probs = np.ones(len(weights), dtype=np.float64) / len(weights)
         else:
             probs = weights / w_sum
-            # Enforce sum == 1.0 via explicit correction
+            # Mix with uniform replay so rare-score noise cannot erase the
+            # original behavior distribution.
+            uniform = np.full(len(weights), 1.0 / len(weights), dtype=np.float64)
+            probs = self.uniform_mix * uniform + (1.0 - self.uniform_mix) * probs
             probs = probs / probs.sum()
 
         self.sampling_probs = probs.astype(np.float64)
 
-        print(f"  Priority enabled: power={self.priority_power}, eps={self.priority_offset}, cap={self.max_priority_weight}")
+        print(f"  Priority enabled: power={self.priority_power}, eps={self.priority_offset}, cap={self.max_priority_weight}, uniform_mix={self.uniform_mix}")
         print(f"  Prob range: [{self.sampling_probs.min():.6f}, {self.sampling_probs.max():.6f}]")
         print(f"  Top-1 prob: {self.sampling_probs.max():.4f}, Bottom-1 prob: {self.sampling_probs.min():.6f}")
 
@@ -170,7 +175,7 @@ class PrioritySampler:
         return (
             f"PrioritySampler: enabled | "
             f"power={self.priority_power} | "
-            f"eps={self.priority_offset} | "
+            f"eps={self.priority_offset} | uniform_mix={self.uniform_mix} | "
             f"scores_loaded={len(self.priority_scores)}"
         )
 
@@ -197,6 +202,15 @@ class PriorityBuffer:
     ):
         self.base_buffer = base_buffer
         self.priority_sampler = priority_sampler
+        if (
+            priority_sampler is not None
+            and priority_sampler.priority_scores is not None
+            and len(priority_sampler.priority_scores) != len(base_buffer)
+        ):
+            raise ValueError(
+                f"Priority score count {len(priority_sampler.priority_scores)} "
+                f"does not match replay buffer size {len(base_buffer)}."
+            )
 
     def sample(self, batch_size: int) -> tuple:
         """
@@ -213,9 +227,7 @@ class PriorityBuffer:
             self.priority_sampler is not None
             and self.priority_sampler.is_enabled
         ):
-            N = len(self.base_buffer)
             indices = self.priority_sampler.sample_indices(batch_size)
-            indices = np.clip(indices, 0, N - 1)
             return self.base_buffer.sample_indices(indices)
         else:
             return self.base_buffer.sample(batch_size)

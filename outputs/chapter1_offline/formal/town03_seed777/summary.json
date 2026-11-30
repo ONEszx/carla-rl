@@ -1,0 +1,26 @@
+[
+  {
+    "method": "baseline",
+    "avg_reward": 922.08,
+    "avg_cost": 8.18,
+    "avg_steps": 253.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.333
+  },
+  {
+    "method": "encoder_only",
+    "avg_reward": 1464.54,
+    "avg_cost": 1.4,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "full",
+    "avg_reward": 1398.32,
+    "avg_cost": 0.54,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  }
+]

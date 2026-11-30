@@ -12,13 +12,9 @@ Supports:
 import argparse
 import os
 import re
+import random
 import sys
 from typing import Dict, Optional, Tuple
-
-import gym
-import easycarla
-import numpy as np
-import torch
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(CURRENT_DIR)
@@ -27,9 +23,14 @@ if CURRENT_DIR not in sys.path:
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+import gym
+import easycarla
+import numpy as np
+import torch
+
 from agents.bc_diffusion import Diffusion_BC
 from agents.ql_diffusion import Diffusion_QL
-from representation.encoder import StateEncoder
+from representation.encoder import build_encoder_from_checkpoint
 
 DEFAULT_CARLA_PARAMS = {
     'number_of_vehicles': 20,
@@ -70,10 +71,24 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--num_episodes", type=int, default=1)
     parser.add_argument("--max_steps", type=int, default=0, help="Optional per-episode cap. 0 means use env termination only.")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--seed", type=int, default=0, help="Evaluation seed for reproducible spawn order and policy sampling.")
 
     parser.add_argument("--port", type=int, default=DEFAULT_CARLA_PARAMS['port'])
     parser.add_argument("--town", type=str, default=DEFAULT_CARLA_PARAMS['town'])
-    parser.add_argument("--use_current_world", action="store_true", default=DEFAULT_CARLA_PARAMS['use_current_world'])
+    world_group = parser.add_mutually_exclusive_group()
+    world_group.add_argument(
+        "--use_current_world",
+        dest="use_current_world",
+        action="store_true",
+        help="Use the map already loaded in CARLA.",
+    )
+    world_group.add_argument(
+        "--reload_world",
+        dest="use_current_world",
+        action="store_false",
+        help="Load --town even when another CARLA map is currently active.",
+    )
+    parser.set_defaults(use_current_world=DEFAULT_CARLA_PARAMS["use_current_world"])
     parser.add_argument("--client_timeout", type=float, default=DEFAULT_CARLA_PARAMS['client_timeout'])
     parser.add_argument("--number_of_vehicles", type=int, default=DEFAULT_CARLA_PARAMS['number_of_vehicles'])
     parser.add_argument("--number_of_walkers", type=int, default=DEFAULT_CARLA_PARAMS['number_of_walkers'])
@@ -230,6 +245,11 @@ def build_env_params(args: argparse.Namespace) -> Dict[str, object]:
 
 def main() -> None:
     args = parse_args()
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
     env_params = build_env_params(args)
     ckpt_dir = os.path.abspath(args.ckpt_dir)
     model_id = resolve_model_id(ckpt_dir, args.model_id)
@@ -259,19 +279,21 @@ def main() -> None:
             print(f"\n[ENCODER] Loading from {resolved_encoder_ckpt}")
             ckpt = torch.load(resolved_encoder_ckpt, map_location=device)
             enc_config = ckpt.get("config", {})
-            latent_dim = enc_config.get("latent_dim", 64)
-            state_dim = latent_dim
-
-            encoder = StateEncoder(
-                state_dim=enc_config.get("state_dim", 307),
-                latent_dim=latent_dim,
-                hidden_dim=enc_config.get("hidden_dim", 256),
-            ).to(device)
-            encoder.load_state_dict(ckpt["encoder_state_dict"])
+            feature_mode = enc_config.get(
+                "feature_mode",
+                ablation_config.get("encoder_feature_mode", "latent"),
+            )
+            encoder, enc_config = build_encoder_from_checkpoint(
+                ckpt, device=device, feature_mode=feature_mode
+            )
+            state_dim = (
+                encoder.output_dim if hasattr(encoder, "output_dim")
+                else encoder.latent_dim
+            )
             encoder.eval()
             for p in encoder.parameters():
                 p.requires_grad = False
-            print(f"[ENCODER] Loaded — encoding raw 307-dim -> {latent_dim}-dim latent")
+            print(f"[ENCODER] feature_mode={feature_mode}, raw 307-dim -> policy {state_dim}-dim")
         elif use_encoder:
             print(f"[WARN] Encoder checkpoint not found at {resolved_encoder_ckpt}, falling back to raw 307-dim")
         else:
@@ -357,8 +379,11 @@ def main() -> None:
                 if args.max_steps > 0 and step >= args.max_steps:
                     done = True
 
-            collision_rate = episode_collision / max(1, step)
-            offroad_rate = episode_offroad / max(1, step)
+            # Episode-level safety rates: an episode counts as a collision
+            # episode if at least one collision occurred. Dividing events by
+            # timesteps would substantially under-report the collision rate.
+            collision_rate = float(episode_collision > 0)
+            offroad_rate = float(episode_offroad > 0)
             all_rewards.append(episode_reward)
             all_costs.append(episode_cost)
             all_steps.append(step)

@@ -1,0 +1,58 @@
+[
+  {
+    "method": "original",
+    "avg_reward": 1349.89,
+    "avg_cost": 1.14,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "fixed_s0",
+    "avg_reward": 1398.38,
+    "avg_cost": 1.71,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "fixed_s1",
+    "avg_reward": 1051.56,
+    "avg_cost": 6.75,
+    "avg_steps": 222.67,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.333
+  },
+  {
+    "method": "fixed_s2",
+    "avg_reward": 1472.3,
+    "avg_cost": 0.41,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "v4_s0",
+    "avg_reward": 1393.38,
+    "avg_cost": 0.29,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "v4_s1",
+    "avg_reward": 1434.54,
+    "avg_cost": 1.06,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  },
+  {
+    "method": "v4_s2",
+    "avg_reward": 781.83,
+    "avg_cost": 0.29,
+    "avg_steps": 300.0,
+    "collision_rate": 0.0,
+    "offroad_rate": 0.0
+  }
+]

@@ -1,0 +1,7 @@
+ablation=full
+method_type=dql
+use_encoder=true
+source_ckpt_dir=D:\pycharm\carla_code\part1\EasyCarla-RL\result\optimized_v2_20261129\full
+source_model_id=100
+online_mode=active
+method_version=conservative_critic_decoupled_active_v5

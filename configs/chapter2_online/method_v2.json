@@ -1,0 +1,12 @@
+{
+  "method": "risk_calibrated_active_v3",
+  "description": "Uncertainty-penalized action execution, normalized information retention, dual online replay, adaptive offline replay.",
+  "recommended_formal_seeds": [0, 1, 2],
+  "online_mode": "active",
+  "start_offline_ratio": 0.85,
+  "end_offline_ratio": 0.70,
+  "key_online_ratio": 0.25,
+  "regular_keep_probability": 0.15,
+  "action_risk_penalty": 0.35,
+  "retain_threshold": 0.50
+}

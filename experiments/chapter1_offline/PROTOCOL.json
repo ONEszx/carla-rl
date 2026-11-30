@@ -1,0 +1,42 @@
+﻿{
+  "chapter": 1,
+  "dataset": {
+    "path": "data/easycarla_offline_dataset.hdf5",
+    "transitions": 1114451,
+    "state_dim": 307,
+    "action_dim": 3
+  },
+  "representation": {
+    "latent_dim": 64,
+    "epochs": 5,
+    "updates": 600,
+    "batch_size": 256,
+    "learning_rate": 0.001,
+    "temperature": 0.07,
+    "neighbor_window": 5
+  },
+  "offline_rl": {
+    "training_seeds": [0],
+    "epochs": 100,
+    "updates_per_epoch": 1000,
+    "batch_size": 128,
+    "learning_rate": 0.0003,
+    "discount": 0.99,
+    "tau": 0.005,
+    "eta": 1.0,
+    "beta_schedule": "vp",
+    "diffusion_timesteps": 5,
+    "priority_warmup_epochs": 5,
+    "priority_power": 1.0,
+    "priority_uniform_mix": 0.5
+  },
+  "evaluation": {
+    "maps": ["Town10HD_Opt", "Town03"],
+    "seeds": [123, 321, 777],
+    "episodes_per_seed": 3,
+    "max_steps": 300,
+    "background_vehicles": 0,
+    "walkers": 0,
+    "device": "cpu"
+  }
+}
