@@ -1,32 +1,23 @@
-﻿"""Create a dependency-free SVG for the formal Chapter-1 results."""
+﻿"""Create four separate Chapter-1 held-out result figures."""
 from __future__ import annotations
-import argparse, html, json, re
+import argparse,json,sys
 from pathlib import Path
-
-COLORS = {"baseline":"#94a3b8", "encoder_only":"#38bdf8", "full":"#22c55e"}
-LABELS = {"baseline":"Diffusion QL", "encoder_only":"+ Representation", "full":"+ Representation + Priority"}
-
-def esc(x): return html.escape(str(x))
-def rect(x,y,w,h,fill,extra=""): return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}" {extra}/>'
-def text(x,y,s,size=14,anchor="middle",weight="normal",fill="#0f172a"): return f'<text x="{x}" y="{y}" font-size="{size}" text-anchor="{anchor}" font-weight="{weight}" fill="{fill}">{esc(s)}</text>'
-
-def panel_bars(data, metric, x0, y0, width, height, title, fmt):
-    methods=["baseline","encoder_only","full"]; vals=[data[m][metric] for m in methods]; vmax=max(vals)*1.16 or 1
-    parts=[text(x0+width/2,y0-18,title,18,weight="bold"), f'<line x1="{x0}" y1="{y0+height}" x2="{x0+width}" y2="{y0+height}" stroke="#64748b"/>']
-    bw=70; gap=(width-3*bw)/4
-    for i,(m,v) in enumerate(zip(methods,vals)):
-        x=x0+gap+i*(bw+gap); h=height*v/vmax; y=y0+height-h
-        parts += [rect(x,y,bw,h,COLORS[m], 'rx="5"'), text(x+bw/2,y-8,fmt.format(v),13,weight="bold"), text(x+bw/2,y0+height+22,LABELS[m],11)]
-    return parts
-
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from publication_svg import Axes,PALETTE,error_bar,nice_ticks,rect,save_svg,text
+METHODS=["baseline","encoder_only","full"]
+COLORS={"baseline":PALETTE["gray"],"encoder_only":PALETTE["blue"],"full":PALETTE["red"]}
+T={"en":{"baseline":"Diffusion QL","encoder_only":"+ Representation","full":"+ Representation + Priority","reward":"Episode reward","cost":"Safety cost"},"zh":{"baseline":"Diffusion QL","encoder_only":"+ 状态表征","full":"+ 状态表征与优先回放","reward":"回合奖励（Reward）","cost":"安全代价（Cost）"}}
+def load(p):return json.loads(Path(p).read_text(encoding="utf-8"))
+def draw(data,metric,ylabel,lang,out):
+ vals=[float(data[m][metric]) for m in METHODS];errs=[float(data[m][f"{metric}_std_episode"]) for m in METHODS];ymax=max(v+e for v,e in zip(vals,errs))*1.10
+ W,H=1080,820;body=[];ax=Axes(145,70,865,590,-.5,2.5,0,ymax);body+=ax.frame([0,1,2],nice_ticks(0,ymax,5),ylabel=ylabel,xfmt=lambda v:T[lang][METHODS[int(v)]],yfmt=lambda v:f"{v:,.0f}" if metric=="reward" else f"{v:.1f}")
+ bw=105
+ for i,m in enumerate(METHODS):
+  xx=ax.sx(i);yy=ax.sy(vals[i]);body.append(rect(xx-bw/2,yy,bw,ax.sy(0)-yy,COLORS[m]));body+=error_bar(xx,ax.sy(max(0,vals[i]-errs[i])),ax.sy(min(ymax,vals[i]+errs[i])));body.append(text(xx,yy-13,f"{vals[i]:.0f}" if metric=="reward" else f"{vals[i]:.2f}",17,weight="bold"))
+ save_svg(out,W,H,body)
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--town10",required=True); p.add_argument("--town03",required=True); p.add_argument("--representation_log"); p.add_argument("--output",required=True); a=p.parse_args()
-    t10=json.loads(Path(a.town10).read_text()); t03=json.loads(Path(a.town03).read_text())
-    W,H=1280,820; parts=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">',rect(0,0,W,H,"#ffffff"),text(W/2,36,"Chapter 1: Offline RL Formal Results",25,weight="bold")]
-    parts += panel_bars(t10,"reward",70,100,520,250,"Town10HD_Opt — Reward","{:.1f}")
-    parts += panel_bars(t10,"cost",690,100,520,250,"Town10HD_Opt — Cost (lower is better)","{:.2f}")
-    parts += panel_bars(t03,"reward",70,455,520,250,"Town03 — Cross-map Reward","{:.1f}")
-    parts += panel_bars(t03,"cost",690,455,520,250,"Town03 — Cross-map Cost (lower is better)","{:.2f}")
-    parts += [text(W/2,790,"Mean over 3 evaluation seeds × 3 episodes; one trained checkpoint per method (training seed 0).",14,fill="#475569"),'</svg>']
-    out=Path(a.output); out.parent.mkdir(parents=True,exist_ok=True); out.write_text("\n".join(parts),encoding="utf-8"); print(out)
-if __name__=="__main__": main()
+ ap=argparse.ArgumentParser();ap.add_argument("--town10",required=True);ap.add_argument("--town03",required=True);ap.add_argument("--language",choices=["en","zh"],default="zh");ap.add_argument("--output_dir",required=True);a=ap.parse_args();dsrc,dother=load(a.town10),load(a.town03);o=Path(a.output_dir);o.mkdir(parents=True,exist_ok=True);suffix=a.language
+ for domain,data in [("source_domain",dsrc),("other_domain",dother)]:
+  for metric in ["reward","cost"]:draw(data,metric,T[a.language][metric],a.language,o/f"ch1_{domain}_{metric}_{suffix}.svg")
+ print(o.resolve())
+if __name__=="__main__":main()

@@ -1,4 +1,4 @@
-﻿# Chapter 1 formal experimental protocol and results
+# Chapter 1 formal experimental protocol and results
 
 ## 1. Research question
 
@@ -105,7 +105,7 @@ The reported `Reward SD` and `Cost SD` below are episode-level standard deviatio
 
 ### 6.1 Town10HD_Opt
 
-| Method | Reward ↑ | Reward SD | Cost ↓ | Cost SD | Collision ↓ | Off-road ↓ |
+| Method | Reward 鈫?| Reward SD | Cost 鈫?| Cost SD | Collision 鈫?| Off-road 鈫?|
 |---|---:|---:|---:|---:|---:|---:|
 | Diffusion QL baseline | 1153.16 | 186.54 | 3.66 | 7.38 | 11.11% | 0.00% |
 | Encoder-only | 1491.45 | 159.18 | 0.46 | 0.44 | 0.00% | 0.00% |
@@ -121,7 +121,7 @@ This result supports both contributions on the primary evaluation map: represent
 
 ### 6.2 Town03 map transfer
 
-| Method | Reward ↑ | Reward SD | Cost ↓ | Cost SD | Collision ↓ | Off-road ↓ |
+| Method | Reward 鈫?| Reward SD | Cost 鈫?| Cost SD | Collision 鈫?| Off-road 鈫?|
 |---|---:|---:|---:|---:|---:|---:|
 | Diffusion QL baseline | 911.99 | 704.68 | 6.08 | 8.77 | 11.11% | 11.11% |
 | Encoder-only | **1227.46** | 712.90 | 1.16 | 1.07 | **0.00%** | **0.00%** |
@@ -153,6 +153,21 @@ The transfer result must be stated as a trade-off: priority replay does not incr
 
 - Machine-readable results: `outputs/chapter1_offline/formal/town10_aggregate.json` and `town03_aggregate.json`.
 - Raw evaluation logs: `outputs/chapter1_offline/formal/town*_seed*/`.
-- Figure: `outputs/chapter1_offline/formal/chapter1_reward_cost.svg`.
+- Canonical separated figures: `outputs/chapter1_offline/formal/separated/`. Source-domain, other-domain, training-dynamics, and effect-size plots are stored as independent SVG/PNG files.
 - Representation log: `result/optimized_v2_20261129/representation/training_log.txt`.
 - Final checkpoints: `example/params_baseline`, `result/optimized_v2_20261129/encoder_only`, and `result/optimized_v2_20261129/full`.
+
+## Training-process figure
+
+The formal four-panel training-process comparison is available in English and
+Chinese as `outputs/chapter1_offline/formal/chapter1_training_dynamics_{en,zh}.svg`.
+It overlays baseline, encoder-only, and full-method BC/Q-guidance/critic curves,
+marks the start of priority replay, and separately reports representation
+pretraining convergence. Experimental-protocol details are kept in the text rather than embedded as informal notes inside the figure.
+
+## Relative-advantage visualization
+
+`outputs/chapter1_offline/formal/chapter1_advantage_summary_{en,zh}.svg` presents
+the full-method gain over Diffusion QL and separately isolates the incremental
+priority-replay contribution. The Town03 reward trade-off is displayed as a
+negative bar rather than omitted.

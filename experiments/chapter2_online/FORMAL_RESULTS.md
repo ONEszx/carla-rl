@@ -193,3 +193,23 @@ negative stability study and is not the main method.
 Do not replace these aggregate results with a favorable single-seed result.  The
 single-seed V4 figures are useful as examples, but the multi-seed tables above
 are the formal chapter evidence.
+
+## Publication-style held-out result figure
+
+The canonical Chapter-2 figures are stored independently in `outputs/chapter2_online/formal_multiseed/separated/`. Reward, Cost, adaptation dynamics, and effect-size plots are separated; source-domain and other-domain identity is encoded in the filenames rather than embedded as figure titles.
+
+## Adaptation and loss-process figure
+
+The five-panel mean +/- SD comparison is available in English and Chinese as
+`outputs/chapter2_online/formal_multiseed/chapter2_training_loss_dynamics_{en,zh}.svg`.
+It includes collection reward/cost, BC loss, Q-guidance, and critic TD loss,
+and marks the 600--800 interaction range containing all per-seed selected safe
+checkpoints. Collection reward and cost are diagnostics only; held-out results
+remain the primary evidence in the formal result tables.
+
+## Safety/stability advantage visualization
+
+`outputs/chapter2_online/formal_multiseed/chapter2_advantage_summary_{en,zh}.svg`
+shows V4 relative to fixed offline/online mixing on target adaptation and source
+retention. Positive bars consistently favor V4, while the Town03 reward trade-
+off and the remaining gap to the untouched source policy are stated explicitly.

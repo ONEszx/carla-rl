@@ -20,7 +20,7 @@ Chapter 1 is a stable experimental boundary. Its canonical implementation remain
 
 ## Reproduce offline training
 
-The completed formal configuration uses 100 epochs × 1,000 updates, batch size 128, and seed 0.
+The completed formal configuration uses 100 epochs 脳 1,000 updates, batch size 128, and seed 0.
 
 ```powershell
 python example/train_diffusion_ql_priority.py `
@@ -70,7 +70,8 @@ Generate the formal figure:
 python experiments/chapter1_offline/plot_formal_results.py `
   --town10 outputs/chapter1_offline/formal/town10_aggregate.json `
   --town03 outputs/chapter1_offline/formal/town03_aggregate.json `
-  --output outputs/chapter1_offline/formal/chapter1_reward_cost.svg
+  --language zh `
+  --output_dir outputs/chapter1_offline/formal/separated
 ```
 
 See `FORMAL_RESULTS.md` for the complete protocol, tables, limitations, and thesis-safe claims.
@@ -84,3 +85,33 @@ Chapter 2 consumes only:
 - the fixed offline HDF5 replay dataset.
 
 Do not move completed Chapter-1 result directories during Chapter-2 development.
+
+## Training-dynamics figure
+
+Generate the paper-ready separated training curves (English or Chinese):
+
+```powershell
+python experiments/chapter1_offline/plot_training_dynamics.py `
+  --baseline example/params_baseline/training_history_baseline.npz `
+  --encoder_only result/optimized_v2_20261129/encoder_only/training_history_encoder_only.npz `
+  --full result/optimized_v2_20261129/full/training_history_full.npz `
+  --representation_log result/optimized_v2_20261129/representation/training_log.txt `
+  --language en `
+  --output_dir outputs/chapter1_offline/formal/separated
+```
+
+Use `--language zh` for thesis Chinese labels. The vector figure uses a thesis-style serif font stack and retains standard technical abbreviations such as BC Loss, Q-guidance, and Critic TD Loss. The figure body contains only experimental labels and results; protocol details and statistical limitations remain in `FORMAL_RESULTS.md`.
+
+## Relative-advantage summary figure
+
+Generate the thesis-facing improvement summary in English or Chinese:
+
+```powershell
+python experiments/chapter1_offline/plot_advantage_summary.py `
+  --town10 outputs/chapter1_offline/formal/town10_aggregate.json `
+  --town03 outputs/chapter1_offline/formal/town03_aggregate.json `
+  --language zh `
+  --output_dir outputs/chapter1_offline/formal/separated
+```
+
+The script creates two independent effect-size figures: the full method relative to Diffusion QL, and the incremental contribution of priority replay relative to representation only. Positive values indicate improvement; the reward trade-off in the other domain remains visible.
