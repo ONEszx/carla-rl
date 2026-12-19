@@ -1,4 +1,4 @@
-# Code Structure and Experiment Boundaries
+﻿# Code Structure and Experiment Boundaries
 
 ## 1. Workspace rules
 
@@ -86,3 +86,6 @@ The planned boundary is:
 ## 5. Root-level research materials
 
 The root directory also contains paper PDFs, extracted article text, historical logs, and old scripts. These are research materials or legacy artifacts, not current Chapter 1 entry points. New scripts should be placed in the appropriate `example/` or `experiments/chapter*/` directory.
+
+## 6. 缁樺浘杩愯鏃?
+`plot_scripts/plot_runtime.py` 鏄墍鏈?Matplotlib-free 缁樺浘鍏ュ彛鍏辩敤鐨勮繍琛屾椂宸ュ叿銆傚畠璁剧疆闈?GUI 鐜鍙橀噺锛屽苟鍦ㄥ瓨鍦?Chrome/Edge 鏃堕€氳繃绉佹湁涓存椂 profile 灏?SVG 杞负 PNG锛岄伩鍏嶅鐢ㄦ鍦ㄨ繍琛岀殑娴忚鍣?profile銆傜粯鍥捐緭鍑洪噰鐢?SVG 浣滀负璁烘枃涓绘枃浠讹紝PNG 浣滀负棰勮鏂囦欢銆?

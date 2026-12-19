@@ -235,10 +235,14 @@ def save_aggregate_history(variant_name, aggregated, output_root=None):
 
 
 def generate_comparison_plot(variant_names, seeds, output_root=None):
-    """Build one comparison plot covering all selected ablation variants with mean±std shading."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    """Save title-free mean/std comparison figures without Matplotlib.
+
+    SVG is generated directly so the ablation launcher cannot fail on a
+    Windows GUI/DLL issue such as 0xc06d007e.  A PNG preview is rendered by a
+    private headless browser profile when available.
+    """
+    from experiments.publication_svg import Axes, PALETTE, legend, nice_ticks, polygon, polyline, save_svg
+    from plot_scripts.plot_runtime import render_svg_to_png
 
     base_dir = output_root or DEFAULT_OUTPUT_ROOT
     histories = {}
@@ -263,42 +267,48 @@ def generate_comparison_plot(variant_names, seeds, output_root=None):
         return
 
     colors = {
-        "bc": "tab:purple",
-        "baseline": "tab:blue",
-        "encoder_only": "tab:orange",
-        "static_priority": "tab:red",
-        "full": "tab:green",
+        "bc": PALETTE["purple"],
+        "baseline": PALETTE["blue"],
+        "encoder_only": PALETTE["gold"],
+        "static_priority": PALETTE["red"],
+        "full": PALETTE["teal"],
     }
-    metrics = [
-        ("bc_loss", "BC Loss"),
-        ("ql_loss", "QL Loss"),
-        ("critic_loss", "Critic Loss"),
-    ]
+    metrics = [("bc_loss", "BC loss"), ("ql_loss", "Q-learning loss"), ("critic_loss", "Critic TD loss")]
+    width, height = 1600, 660
+    body = legend([(name, colors.get(name, PALETTE["gray"])) for name in variant_names if name in histories], 115, 45, 230)
+    panel_w, panel_h, top, gap = 410, 430, 105, 95
 
-    _, axes = plt.subplots(1, 3, figsize=(16, 4.5))
-    for ax, (metric_key, title) in zip(axes, metrics):
-        for name in variant_names:
-            if name not in histories:
-                continue
-            history = histories[name]
-            epoch = history["epoch"]
+    for index, (metric_key, ylabel) in enumerate(metrics):
+        x0 = 100 + index * (panel_w + gap)
+        panel_values = []
+        for name, history in histories.items():
             mean = history["metrics"][metric_key]["mean"]
             std = history["metrics"][metric_key]["std"]
-            color = colors.get(name, None)
-            ax.plot(epoch, mean, label=name, color=color, linewidth=2)
-            ax.fill_between(epoch, mean - std, mean + std, color=color, alpha=0.18)
-        ax.set_title(title)
-        ax.set_xlabel("Epoch")
-        ax.grid(True, alpha=0.3)
+            panel_values.extend((mean - std).tolist())
+            panel_values.extend((mean + std).tolist())
+        ylo, yhi = min(panel_values), max(panel_values)
+        pad = max((yhi - ylo) * 0.08, 1e-6)
+        ylo -= pad
+        yhi += pad
+        first_history = next(iter(histories.values()))
+        epochs = first_history["epoch"]
+        xmin, xmax = float(epochs[0]), float(epochs[-1])
+        axes = Axes(x0, top, panel_w, panel_h, xmin, xmax if xmax > xmin else xmin + 1, ylo, yhi)
+        body += axes.frame([xmin, xmax] if xmax > xmin else [xmin], nice_ticks(ylo, yhi, 5), xlabel="Epoch", ylabel=ylabel)
+        for name, history in histories.items():
+            mean = history["metrics"][metric_key]["mean"]
+            std = history["metrics"][metric_key]["std"]
+            color = colors.get(name, PALETTE["gray"])
+            upper = [(axes.sx(float(x)), axes.sy(float(y))) for x, y in zip(epochs, mean + std)]
+            lower = [(axes.sx(float(x)), axes.sy(float(y))) for x, y in zip(reversed(epochs), reversed(mean - std))]
+            body.append(polygon(upper + lower, color, opacity=0.16))
+            points = [(axes.sx(float(x)), axes.sy(float(y))) for x, y in zip(epochs, mean)]
+            body.append(polyline(points, color, 2.8))
 
-    axes[0].legend()
-    plt.suptitle(f"Ablation Comparison ({len(seeds)} seeds)", fontsize=13)
-    plt.tight_layout()
-
-    save_path = os.path.join(base_dir, "ablation_comparison.png")
-    plt.savefig(save_path)
-    plt.close()
-    print(f"[SAVED] {save_path}")
+    svg_path = os.path.join(base_dir, "ablation_comparison.svg")
+    save_svg(svg_path, width, height, body)
+    render_svg_to_png(svg_path, os.path.join(base_dir, "ablation_comparison.png"), scale=2)
+    print(f"[SAVED] {svg_path}")
 
 
 # ----------------------------------------------------------------------

@@ -236,29 +236,41 @@ class TrainingVisualizer:
         sys.stdout.flush()
 
     def plot_and_save(self, save_dir):
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
+        """Save title-free training curves without importing Matplotlib."""
+        from experiments.publication_svg import Axes, PALETTE, nice_ticks, polyline, save_svg
+        from plot_scripts.plot_runtime import render_svg_to_png
 
-        fig, axes = plt.subplots(1, 4, figsize=(19, 4))
-        e = self.history["epoch"]
-        axes[0].plot(e, self.history["bc_loss"], "b-")
-        axes[0].set_title("BC Loss")
-        axes[1].plot(e, self.history["ql_loss"], "g-")
-        axes[1].set_title("QL Loss")
-        axes[2].plot(e, self.history["critic_loss"], "r-")
-        axes[2].set_title("Critic Loss")
-        axes[3].plot(e, self.history["sampling_lambda"], "m-")
-        axes[3].set_title("Sampling Lambda")
-        axes[3].set_ylim(-0.05, 1.05)
-        for axis in axes:
-            axis.set_xlabel("Epoch")
-            axis.grid(True, alpha=0.3)
-        plt.suptitle(f"Ablation: {self.ablation_name}", fontsize=12)
-        plt.tight_layout()
-        plt.savefig(os.path.join(save_dir, f"training_curves_{self.ablation_name}.png"))
-        plt.close()
-        print(f"[SAVED] training_curves_{self.ablation_name}.png")
+        os.makedirs(save_dir, exist_ok=True)
+        epochs = [float(v) for v in self.history["epoch"]]
+        series = [
+            ("BC loss", self.history["bc_loss"], PALETTE["blue"]),
+            ("Q-learning loss", self.history["ql_loss"], PALETTE["teal"]),
+            ("Critic TD loss", self.history["critic_loss"], PALETTE["red"]),
+            ("Sampling lambda", self.history["sampling_lambda"], PALETTE["purple"]),
+        ]
+        width, height = 1500, 900
+        body = []
+        for index, (ylabel, raw_values, color) in enumerate(series):
+            x0 = 105 + (index % 2) * 690
+            y0 = 90 + (index // 2) * 390
+            panel_w, panel_h = 560, 280
+            values = [float(v) for v in raw_values]
+            ymin, ymax = min(values), max(values)
+            if ylabel == "Sampling lambda":
+                ymin, ymax = 0.0, 1.0
+            else:
+                pad = max((ymax - ymin) * 0.08, 1e-6)
+                ymin -= pad
+                ymax += pad
+            axes = Axes(x0, y0, panel_w, panel_h, epochs[0], epochs[-1] if epochs[-1] > epochs[0] else epochs[0] + 1, ymin, ymax)
+            body += axes.frame([epochs[0], epochs[-1]] if len(epochs) > 1 else [epochs[0]], nice_ticks(ymin, ymax, 5), xlabel="Epoch", ylabel=ylabel)
+            points = [(axes.sx(x), axes.sy(y)) for x, y in zip(epochs, values)]
+            body.append(polyline(points, color, 2.8))
+
+        svg_path = os.path.join(save_dir, f"training_curves_{self.ablation_name}.svg")
+        save_svg(svg_path, width, height, body)
+        render_svg_to_png(svg_path, os.path.join(save_dir, f"training_curves_{self.ablation_name}.png"), scale=2)
+        print(f"[SAVED] {svg_path}")
 
     def save_history(self, save_dir):
         history_path = os.path.join(save_dir, f"training_history_{self.ablation_name}.npz")

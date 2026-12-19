@@ -438,28 +438,41 @@ def save_encoder(encoder, action_head, path, config, step, loss):
 
 
 def save_loss_curve(epoch_losses, output_dir):
-    """Save a simple loss curve figure if matplotlib is available."""
-    try:
-        import matplotlib.pyplot as plt
-    except Exception:
-        print("[Warn] matplotlib not available, skip loss curve image")
-        return
+    """Save a title-free vector loss curve without importing Matplotlib.
 
+    Matplotlib is deliberately not used here.  On Windows/VSCode a mismatched
+    GUI backend can raise ``0xc06d007e`` before a figure is created.  SVG is
+    the authoritative thesis output; a PNG preview is rendered by a private
+    headless Chrome profile when Chrome/Edge is available.
+    """
     if not epoch_losses:
         return
 
+    from experiments.publication_svg import Axes, PALETTE, circle, nice_ticks, polyline, save_svg
+    from plot_scripts.plot_runtime import render_svg_to_png
+
     os.makedirs(output_dir, exist_ok=True)
-    fig = plt.figure(figsize=(8, 4))
-    plt.plot(range(1, len(epoch_losses) + 1), epoch_losses, marker="o")
-    plt.xlabel("Epoch")
-    plt.ylabel("Loss")
-    plt.title("Encoder Training Loss")
-    plt.grid(True, alpha=0.3)
-    plt.tight_layout()
-    output_path = os.path.join(output_dir, "loss_curve.png")
-    fig.savefig(output_path, dpi=150)
-    plt.close(fig)
-    print(f"[Plot] saved to {output_path}")
+    values = [float(v) for v in epoch_losses]
+    xs = list(range(1, len(values) + 1))
+    lo = min(0.0, min(values))
+    hi = max(values)
+    pad = max((hi - lo) * 0.08, 1e-6)
+    hi += pad
+    axes = Axes(145, 70, 865, 590, xs[0], xs[-1] if len(xs) > 1 else xs[0] + 1, lo, hi)
+    body = axes.frame(
+        [xs[0], xs[-1]] if len(xs) > 1 else xs,
+        nice_ticks(lo, hi, 5),
+        xlabel="Training epoch",
+        ylabel="Contrastive loss",
+    )
+    points = [(axes.sx(x), axes.sy(y)) for x, y in zip(xs, values)]
+    body.append(polyline(points, PALETTE["blue"], 3.0))
+    body.extend(circle(x, y, 4.5, PALETTE["blue"]) for x, y in points)
+
+    svg_path = os.path.join(output_dir, "loss_curve.svg")
+    save_svg(svg_path, 1080, 820, body)
+    render_svg_to_png(svg_path, os.path.join(output_dir, "loss_curve.png"), scale=2)
+    print(f"[Plot] saved to {svg_path}")
 
 
 def compute_and_save_priority_scores(

@@ -17,3 +17,6 @@ article_p*.txt
 article_pages_preview.txt
 tmp_*.txt
 smoke.log
+
+.mplconfig/
+.mplconfig_test/
