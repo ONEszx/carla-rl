@@ -36,8 +36,15 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(CURRENT_DIR)
 
 # Default paths
-DEFAULT_ENCODER_CKPT = os.path.join(CURRENT_DIR, "params_representation", "encoder_final.pth")
-DEFAULT_PRIORITY_PATH = os.path.join(CURRENT_DIR, "params_representation", "priority_scores.npz")
+DEFAULT_OUTPUT_ROOT = os.path.join(
+    PROJECT_ROOT, "outputs", "chapter1_offline", "ablations"
+)
+DEFAULT_ENCODER_CKPT = os.path.join(
+    PROJECT_ROOT, "outputs", "chapter1_offline", "representation", "encoder_final.pth"
+)
+DEFAULT_PRIORITY_PATH = os.path.join(
+    PROJECT_ROOT, "outputs", "chapter1_offline", "representation", "priority_scores.npz"
+)
 DEFAULT_DATA_PATH = os.path.join(PROJECT_ROOT, "data", "easycarla_offline_dataset.hdf5")
 
 
@@ -62,8 +69,16 @@ ABLATION_VARIANTS = {
         ],
         "expected_output": "params_encoder_only/",
     },
+    "static_priority": {
+        "description": "Encoder + fixed priority sampling",
+        "flags": [
+            "--encoder_ckpt", DEFAULT_ENCODER_CKPT,
+            "--priority_path", DEFAULT_PRIORITY_PATH,
+        ],
+        "expected_output": "params_static_priority/",
+    },
     "full": {
-        "description": "Encoder + priority-weighted sampling (full method)",
+        "description": "Encoder + adaptive priority sampling (ours)",
         "flags": [
             "--encoder_ckpt", DEFAULT_ENCODER_CKPT,
             "--priority_path", DEFAULT_PRIORITY_PATH,
@@ -72,11 +87,12 @@ ABLATION_VARIANTS = {
         "expected_output": "params_full/",
     },
 }
-DEFAULT_ABLATION_VARIANTS = ["baseline", "encoder_only", "full"]
+DEFAULT_ABLATION_VARIANTS = ["bc", "baseline", "encoder_only", "static_priority", "full"]
 
 
 def resolve_variant_output_dir(variant_name, global_args, seed=None):
-    base_dir = os.path.join(global_args.output_root, f"params_{variant_name}") if global_args.output_root else os.path.join(CURRENT_DIR, f"params_{variant_name}")
+    root = global_args.output_root or DEFAULT_OUTPUT_ROOT
+    base_dir = os.path.join(root, f"params_{variant_name}")
     if seed is None:
         return base_dir
     return os.path.join(base_dir, f"seed_{seed}")
@@ -88,7 +104,7 @@ def build_command(variant_name, global_args, variant_specific_flags, seed):
         sys.executable,
         os.path.join(CURRENT_DIR, "train_diffusion_ql_priority.py"),
         "--ablation", variant_name,
-        "--data_path", DEFAULT_DATA_PATH,
+        "--data_path", global_args.data_path,
         "--seed", str(seed),
         "--output_dir", resolve_variant_output_dir(variant_name, global_args, seed),
     ]
@@ -104,6 +120,8 @@ def build_command(variant_name, global_args, variant_specific_flags, seed):
         cmd.extend(["--device", global_args.device])
     if global_args.priority_warmup_epochs is not None:
         cmd.extend(["--priority_warmup_epochs", str(global_args.priority_warmup_epochs)])
+    if global_args.priority_ramp_epochs is not None:
+        cmd.extend(["--priority_ramp_epochs", str(global_args.priority_ramp_epochs)])
     if global_args.finetune_encoder:
         cmd.append("--finetune_encoder")
     if global_args.encoder_lr is not None:
@@ -222,7 +240,7 @@ def generate_comparison_plot(variant_names, seeds, output_root=None):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    base_dir = output_root or CURRENT_DIR
+    base_dir = output_root or DEFAULT_OUTPUT_ROOT
     histories = {}
     for name in variant_names:
         seed_histories = []
@@ -248,6 +266,7 @@ def generate_comparison_plot(variant_names, seeds, output_root=None):
         "bc": "tab:purple",
         "baseline": "tab:blue",
         "encoder_only": "tab:orange",
+        "static_priority": "tab:red",
         "full": "tab:green",
     }
     metrics = [
@@ -295,7 +314,7 @@ def parse_args():
         nargs="+",
         default=DEFAULT_ABLATION_VARIANTS,
         choices=list(ABLATION_VARIANTS.keys()),
-        help="Which offline variants to run. Default keeps the original ablation trio: baseline encoder_only full.",
+        help="Which offline variants to run. Default runs BC, baseline, representation, static priority, and adaptive priority.",
     )
     parser.add_argument(
         "--seeds",
@@ -335,10 +354,16 @@ def parse_args():
         help="Override device (cuda/cpu).",
     )
     parser.add_argument(
+        "--data_path",
+        type=str,
+        default=DEFAULT_DATA_PATH,
+        help="Offline HDF5 dataset used by every ablation variant.",
+    )
+    parser.add_argument(
         "--output_root",
         type=str,
-        default=None,
-        help="Root directory for all output checkpoints.",
+        default=DEFAULT_OUTPUT_ROOT,
+        help="Root directory for all Chapter-1 output checkpoints.",
     )
     parser.add_argument(
         "--encoder_ckpt",
@@ -356,7 +381,13 @@ def parse_args():
         "--priority_warmup_epochs",
         type=int,
         default=5,
-        help="Use uniform sampling for the first N epochs before enabling priority sampling.",
+        help="Adaptive priority schedule warmup epochs.",
+    )
+    parser.add_argument(
+        "--priority_ramp_epochs",
+        type=int,
+        default=20,
+        help="Adaptive priority schedule ramp epochs.",
     )
     parser.add_argument(
         "--finetune_encoder",
@@ -387,12 +418,22 @@ def parse_args():
 if __name__ == "__main__":
     args = parse_args()
 
+    if not os.path.isfile(args.data_path):
+        print(f"[ERROR] Offline dataset not found: {args.data_path}")
+        sys.exit(1)
+
     for v in args.variants:
-        if v in ("encoder_only", "full"):
+        if v in ("encoder_only", "static_priority", "full"):
             ckpt = args.encoder_ckpt or DEFAULT_ENCODER_CKPT
             if not os.path.exists(ckpt):
                 print(f"[ERROR] Encoder checkpoint not found: {ckpt}")
                 print(f"  Please run train_representation.py first to generate: {ckpt}")
+                sys.exit(1)
+        if v in ("static_priority", "full"):
+            priority_path = args.priority_path or DEFAULT_PRIORITY_PATH
+            if not os.path.exists(priority_path):
+                print(f"[ERROR] Priority score file not found: {priority_path}")
+                print("  Please regenerate priority_scores.npz with train_representation.py first.")
                 sys.exit(1)
 
     print("\n" + "#" * 60)
@@ -405,7 +446,7 @@ if __name__ == "__main__":
     for variant_name in args.variants:
         cfg = ABLATION_VARIANTS[variant_name]
         flags = list(cfg["flags"])
-        if variant_name in ("encoder_only", "full"):
+        if variant_name in ("encoder_only", "static_priority", "full"):
             for i, f in enumerate(flags):
                 if f == "--encoder_ckpt":
                     flags[i + 1] = args.encoder_ckpt or DEFAULT_ENCODER_CKPT

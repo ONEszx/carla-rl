@@ -1,57 +1,88 @@
-﻿# Four-chapter code architecture
+# Code Structure and Experiment Boundaries
 
-## Chapter 1: offline policy learning (stable)
+## 1. Workspace rules
 
-Canonical implementation remains in `example/`:
+- Source code belongs in `example/`, `online_adaptation/`, or `experiments/`.
+- Datasets belong in `data/` and are not copied into source directories.
+- New generated results belong in `outputs/`; new checkpoints must not be written to `example/params_*`.
+- `example/params_*`, `result/`, and old formal-result directories are legacy artifacts and are not part of the new default workflow.
+- Offline training scripts do not start CARLA. Only an explicitly executed evaluation script connects to CARLA.
 
-- `example/representation/`
-- `example/agents/`
-- `example/train_diffusion_ql_priority.py`
-- `example/run_ablation.py`
-- `example/run_dql_in_carla.py`
-
-The boundary exported to later chapters is a policy checkpoint plus an optional encoder checkpoint.
-
-## Chapter 2: offline-to-online adaptation
-
-Canonical implementation is isolated in `online_adaptation/` and executable experiments are under `experiments/chapter2_online/`.
+## 2. Chapter 1: offline policy learning
 
 ```text
-Offline checkpoint
-      |
-      v
-bootstrap Q ensemble ---> calibrated uncertainty
-      |                         |
-      |                  risk-averse action gate
-      v                         |
-CARLA interaction <-------------+
-      |
-      +--> regular online replay (representative samples)
-      +--> key online replay (uncertain/novel/safety-cost samples)
-      |
-      v
-adaptive offline + regular + key mixed replay
-      |
-      v
-Diffusion QL online update
+example/
++-- agents/
+|   +-- diffusion.py              # diffusion action generator
+|   +-- bc_diffusion.py           # Diffusion-BC
+|   +-- ql_diffusion.py           # Diffusion-QL and twin Q critic
+|   +-- ema.py                    # EMA utility
++-- representation/
+|   +-- encoder.py                # StateEncoder, feature fusion, InfoNCE
+|   +-- contrastive_dataset.py    # HDF5 access and temporal negatives
+|   +-- priority_sampler.py       # novelty distribution and sampling
+|   +-- train_representation.py   # representation training and export
++-- utils/
+|   +-- action_space.py           # CARLA action <-> [-1,1] conversion
++-- train_diffusion_ql_priority.py# unified BC/Diffusion-QL training
++-- run_ablation.py               # multi-method and multi-seed launcher
++-- run_dql_in_carla.py           # closed-loop CARLA evaluator
 ```
 
-The legacy `example/train_online_finetune.py` is only a compatibility entry.
+External baselines and shared evaluation:
 
-## Chapter 3: VLA
+```text
+experiments/chapter1_offline/
++-- expanded/
+|   +-- train_external_offline.py
+|   +-- evaluate_external_carla.py
+|   +-- evaluate_checkpoint_sweep.py
+|   +-- parse_existing_eval.py
+|   +-- plot_checkpoint_sweep.py
+|   +-- traffic_distribution_audit.py
++-- README.md
++-- FORMAL_RESULTS.md
+```
 
-Reserved future location:
+Canonical Chapter 1 outputs:
 
-- algorithm package: `vla_policy/`
-- experiment entries: `experiments/chapter3_vla/`
+```text
+outputs/chapter1_offline/
++-- representation/
+|   +-- encoder_final.pth
+|   +-- priority_scores.npz
+|   +-- training_log.txt
++-- ablations/
+|   +-- params_bc/seed_<seed>/
+|   +-- params_baseline/seed_<seed>/
+|   +-- params_encoder_only/seed_<seed>/
+|   +-- params_static_priority/seed_<seed>/
+|   +-- params_full/seed_<seed>/
++-- ...                           # old summaries and legacy results
+```
 
-The VLA should preferably output semantic decisions, sub-goals or constrained control suggestions rather than duplicate the low-level RL controller.
+## 3. Chapter 2: offline-to-online adaptation
 
-## Chapter 4: learned RL-VLA switcher
+```text
+online_adaptation/                # online-adaptation implementation
+experiments/chapter2_online/      # Chapter 2 experiment entries and configs
+```
 
-Reserved future location:
+The interface exported from Chapter 1 to Chapter 2 is an offline policy checkpoint and, when needed, its encoder checkpoint. Chapter 2 must not overwrite Chapter 1 formal outputs.
 
-- algorithm package: `policy_switcher/`
-- experiment entries: `experiments/chapter4_switcher/`
+## 4. Chapter 3: language/model-guided fast-slow system
 
-The switcher may consume Chapter-2 uncertainty/risk signals, but its objective is routing under safety, latency and invocation-cost constraints.
+```text
+scripts/chapter3_vla/             # Chapter 3 data and utility scripts
+experiments/chapter3_semantic/    # Chapter 3 experiment entries
+```
+
+The planned boundary is:
+
+- the slow system outputs a structured reference or target;
+- the fast RL controller remains responsible for low-level continuous actions;
+- Chapter 3 results have their own output directory and never overwrite Chapter 1 or Chapter 2 results.
+
+## 5. Root-level research materials
+
+The root directory also contains paper PDFs, extracted article text, historical logs, and old scripts. These are research materials or legacy artifacts, not current Chapter 1 entry points. New scripts should be placed in the appropriate `example/` or `experiments/chapter*/` directory.

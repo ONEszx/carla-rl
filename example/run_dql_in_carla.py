@@ -31,6 +31,7 @@ import torch
 from agents.bc_diffusion import Diffusion_BC
 from agents.ql_diffusion import Diffusion_QL
 from representation.encoder import build_encoder_from_checkpoint
+from utils.action_space import denormalize_action_numpy
 
 DEFAULT_CARLA_PARAMS = {
     'number_of_vehicles': 20,
@@ -40,7 +41,7 @@ DEFAULT_CARLA_PARAMS = {
     'surrounding_vehicle_spawned_randomly': True,
     'port': 2000,
     'town': 'Town03',
-    'use_current_world': True,
+    'use_current_world': False,
     'client_timeout': 30.0,
     'max_time_episode': 300,
     'max_waypoints': 12,
@@ -66,7 +67,10 @@ def convert_obs_dict_to_vector(obs_dict):
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run a trained diffusion policy in EasyCarla.")
-    parser.add_argument("--ckpt_dir", type=str, default=os.path.join(CURRENT_DIR, "params_dql_test"))
+    parser.add_argument(
+        "--ckpt_dir", type=str,
+        default=os.path.join(PROJECT_ROOT, "outputs", "chapter1_offline", "ablations", "params_full", "seed_0"),
+    )
     parser.add_argument("--model_id", type=int, default=None, help="Checkpoint id to load. Defaults to the latest actor_*.pth in ckpt_dir.")
     parser.add_argument("--num_episodes", type=int, default=1)
     parser.add_argument("--max_steps", type=int, default=0, help="Optional per-episode cap. 0 means use env termination only.")
@@ -116,7 +120,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--ablation", type=str, default=None,
-        choices=["bc", "baseline", "encoder_only", "full"],
+        choices=["bc", "baseline", "encoder_only", "static_priority", "full"],
         help="Ablation mode for latent encoding / policy type. bc=Behavior Cloning, baseline=OfflineRL, encoder_only=frozen encoder ablation, full=encoder+priority.",
     )
     return parser.parse_args()
@@ -200,6 +204,8 @@ def resolve_method_and_ablation(
     if ablation is None:
         if "encoder_only" in dir_name:
             ablation = "encoder_only"
+        elif "static_priority" in dir_name:
+            ablation = "static_priority"
         elif "full" in dir_name:
             ablation = "full"
         elif "baseline" in dir_name:
@@ -257,8 +263,26 @@ def main() -> None:
         ckpt_dir, args.method, args.ablation
     )
     resolved_encoder_ckpt = resolve_encoder_ckpt(ckpt_dir, model_id, args.encoder_ckpt)
+    action_normalization = ablation_config.get("action_normalization", "legacy_raw")
+    beta_schedule = ablation_config.get("beta_schedule", "vp")
+    try:
+        n_timesteps = int(ablation_config.get("n_timesteps", 5))
+    except (TypeError, ValueError):
+        n_timesteps = 5
+    try:
+        discount = float(ablation_config.get("discount", 0.99))
+    except (TypeError, ValueError):
+        discount = 0.99
+    try:
+        tau = float(ablation_config.get("tau", 0.005))
+    except (TypeError, ValueError):
+        tau = 0.005
+    try:
+        eta = float(ablation_config.get("eta", 0.01))
+    except (TypeError, ValueError):
+        eta = 0.01
     use_encoder = str_to_bool(ablation_config.get("use_encoder"))
-    if resolved_ablation in ("encoder_only", "full"):
+    if resolved_ablation in ("encoder_only", "static_priority", "full"):
         use_encoder = True
     if method_type == "bc":
         use_encoder = False
@@ -308,10 +332,10 @@ def main() -> None:
                 action_dim=action_dim,
                 max_action=max_action,
                 device=device,
-                discount=0.99,
-                tau=0.005,
-                beta_schedule='vp',
-                n_timesteps=5,
+                discount=discount,
+                tau=tau,
+                beta_schedule=beta_schedule,
+                n_timesteps=n_timesteps,
             )
         else:
             model = Diffusion_QL(
@@ -319,15 +343,18 @@ def main() -> None:
                 action_dim=action_dim,
                 max_action=max_action,
                 device=device,
-                discount=0.99,
-                tau=0.005,
-                eta=0.01,
-                beta_schedule='vp',
-                n_timesteps=5
+                discount=discount,
+                tau=tau,
+                eta=eta,
+                beta_schedule=beta_schedule,
+                n_timesteps=n_timesteps
             )
         model.load_model(ckpt_dir, id=model_id)
         print(f"Successfully loaded model ID {model_id} from {ckpt_dir}")
-        print(f"  state_dim={state_dim} | encoder={encoder is not None} | method={method_type}")
+        print(
+            f"  state_dim={state_dim} | encoder={encoder is not None} | method={method_type} "
+            f"| action_space={action_normalization} | beta={beta_schedule} | steps={n_timesteps}"
+        )
 
         all_rewards = []
         all_costs = []
@@ -356,6 +383,8 @@ def main() -> None:
                     obs_vec = obs_raw
 
                 action = model.sample_action(obs_vec)
+                if action_normalization == "carla_to_symmetric_v1":
+                    action = denormalize_action_numpy(action)
 
                 try:
                     next_obs, reward, cost, done, info = env.step(action)

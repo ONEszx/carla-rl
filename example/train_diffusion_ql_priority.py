@@ -18,13 +18,13 @@ Usage:
     # Encoder-only ablation
     python example/train_diffusion_ql_priority.py \
         --ablation encoder_only \
-        --encoder_ckpt example/params_representation/encoder_final.pth
+        --encoder_ckpt outputs/chapter1_offline/representation/encoder_final.pth
 
     # Ours / full method
     python example/train_diffusion_ql_priority.py \
         --ablation full \
-        --encoder_ckpt example/params_representation/encoder_final.pth \
-        --priority_path example/params_representation/priority_scores.npz
+        --encoder_ckpt outputs/chapter1_offline/representation/encoder_final.pth \
+        --priority_path outputs/chapter1_offline/representation/priority_scores.npz
 """
 
 import sys
@@ -78,15 +78,25 @@ ABLATION_MODES = {
         "method_type": "dql",
         "description": "Encoder trained but not used for priority sampling",
     },
+    "static_priority": {
+        "use_encoder": True,
+        "use_priority": True,
+        "priority_schedule": "static",
+        "method_type": "dql",
+        "description": "Encoder + fixed priority sampling",
+    },
     "full": {
         "use_encoder": True,
         "use_priority": True,
+        "priority_schedule": "adaptive",
         "method_type": "dql",
-        "description": "Encoder + priority-weighted sampling (full method)",
+        "description": "Encoder + adaptive priority sampling (ours)",
     },
 }
 
-DEFAULT_OUTPUT_DIR = os.path.join(CURRENT_DIR, "params_priority")
+DEFAULT_OUTPUT_DIR = os.path.join(
+    PROJECT_ROOT, "outputs", "chapter1_offline", "ablations", "params_baseline"
+)
 
 
 # ----------------------------------------------------------------------
@@ -101,8 +111,13 @@ class SimpleReplayBuffer:
     """
 
     def __init__(self, obs, act, next_obs, rew, done):
+        from utils.action_space import normalize_action_numpy
+
         self.obs = torch.tensor(obs, dtype=torch.float32)
-        self.act = torch.tensor(act, dtype=torch.float32)
+        # Keep all continuous-control updates in the symmetric diffusion
+        # action space. CARLA stores throttle/brake in [0,1], while the
+        # diffusion policy and critic operate in [-1,1].
+        self.act = torch.tensor(normalize_action_numpy(act), dtype=torch.float32)
         self.next_obs = torch.tensor(next_obs, dtype=torch.float32)
         self.rew = torch.tensor(rew, dtype=torch.float32).unsqueeze(1)
         self.not_done = 1.0 - torch.tensor(done, dtype=torch.float32).unsqueeze(1)
@@ -178,13 +193,13 @@ class TrainingVisualizer:
         self.seed = seed
         self.history = {
             "bc_loss": [], "ql_loss": [],
-            "critic_loss": [], "epoch": [],
+            "critic_loss": [], "epoch": [], "sampling_lambda": [],
         }
         self.epoch_times = []
         self.start_time = time.time()
         self.best_bc_loss = float("inf")
 
-    def update(self, epoch, metrics):
+    def update(self, epoch, metrics, sampling_lambda=0.0):
         bc_loss = np.mean(metrics["bc_loss"])
         ql_loss = np.mean(metrics["ql_loss"])
         critic_loss = np.mean(metrics["critic_loss"])
@@ -196,6 +211,7 @@ class TrainingVisualizer:
         self.history["ql_loss"].append(ql_loss)
         self.history["critic_loss"].append(critic_loss)
         self.history["epoch"].append(epoch)
+        self.history["sampling_lambda"].append(float(sampling_lambda))
 
         is_best = bc_loss < self.best_bc_loss
         if is_best:
@@ -224,7 +240,7 @@ class TrainingVisualizer:
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
-        fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+        fig, axes = plt.subplots(1, 4, figsize=(19, 4))
         e = self.history["epoch"]
         axes[0].plot(e, self.history["bc_loss"], "b-")
         axes[0].set_title("BC Loss")
@@ -232,6 +248,12 @@ class TrainingVisualizer:
         axes[1].set_title("QL Loss")
         axes[2].plot(e, self.history["critic_loss"], "r-")
         axes[2].set_title("Critic Loss")
+        axes[3].plot(e, self.history["sampling_lambda"], "m-")
+        axes[3].set_title("Sampling Lambda")
+        axes[3].set_ylim(-0.05, 1.05)
+        for axis in axes:
+            axis.set_xlabel("Epoch")
+            axis.grid(True, alpha=0.3)
         plt.suptitle(f"Ablation: {self.ablation_name}", fontsize=12)
         plt.tight_layout()
         plt.savefig(os.path.join(save_dir, f"training_curves_{self.ablation_name}.png"))
@@ -246,6 +268,7 @@ class TrainingVisualizer:
             bc_loss=np.array(self.history["bc_loss"], dtype=np.float32),
             ql_loss=np.array(self.history["ql_loss"], dtype=np.float32),
             critic_loss=np.array(self.history["critic_loss"], dtype=np.float32),
+            sampling_lambda=np.array(self.history["sampling_lambda"], dtype=np.float32),
             seed=np.array([getattr(self, "seed", -1)], dtype=np.int32),
         )
         print(f"[SAVED] training_history_{self.ablation_name}.npz")
@@ -296,7 +319,10 @@ def train_priority_diffusion_ql(args):
     # ------------------------------------------------------------------
     # Output directory
     # ------------------------------------------------------------------
-    save_dir = args.output_dir or os.path.join(CURRENT_DIR, f"params_{args.ablation}")
+    save_dir = args.output_dir or os.path.join(
+        PROJECT_ROOT, "outputs", "chapter1_offline", "ablations",
+        f"params_{args.ablation}"
+    )
     os.makedirs(save_dir, exist_ok=True)
     print(f"Output directory: {save_dir}")
     sys.stdout.flush()
@@ -317,6 +343,21 @@ def train_priority_diffusion_ql(args):
         done = f["done"][:]
 
     print(f"  Dataset: {len(obs):,} samples, obs_dim={obs.shape[1]}, act_dim={act.shape[1]}")
+    if obs.ndim != 2 or next_obs.ndim != 2 or obs.shape != next_obs.shape:
+        raise ValueError(
+            f"Expected observations and next_observations with identical 2-D shape, "
+            f"got {obs.shape} and {next_obs.shape}."
+        )
+    if act.ndim != 2 or act.shape[0] != obs.shape[0] or act.shape[1] != 3:
+        raise ValueError(
+            f"Expected actions with shape (N, 3) aligned to observations, got {act.shape}."
+        )
+    if rew.shape[0] != obs.shape[0] or done.shape[0] != obs.shape[0]:
+        raise ValueError("rewards/done must have one value per transition.")
+    if not np.all(np.isfinite(obs)) or not np.all(np.isfinite(next_obs)):
+        raise ValueError("observations contain NaN or Inf.")
+    if not np.all(np.isfinite(act)) or not np.all(np.isfinite(rew)):
+        raise ValueError("actions or rewards contain NaN or Inf.")
     if ablation_cfg["use_priority"] and not args.priority_path:
         raise ValueError(f"Ablation '{args.ablation}' requires --priority_path")
     if ablation_cfg["use_priority"]:
@@ -446,7 +487,14 @@ def train_priority_diffusion_ql(args):
     if encoder_rl is not None:
         print(f"  RL encoder finetune: {args.finetune_encoder} | encoder_lr={args.encoder_lr}")
     if ablation_cfg["use_priority"]:
-        print(f"  Priority warmup epochs: {args.priority_warmup_epochs} (uniform for first {args.priority_warmup_epochs} epochs)")
+        schedule = ablation_cfg.get("priority_schedule", "adaptive")
+        if schedule == "adaptive":
+            print(
+                f"  Priority schedule: adaptive (warmup={args.priority_warmup_epochs}, "
+                f"ramp={args.priority_ramp_epochs} epochs)"
+            )
+        else:
+            print("  Priority schedule: static (priority sampling from epoch 1)")
     sys.stdout.flush()
 
     # ------------------------------------------------------------------
@@ -464,9 +512,20 @@ def train_priority_diffusion_ql(args):
     for epoch in range(1, args.num_epochs + 1):
         t0 = time.time()
 
-        if ablation_cfg["use_priority"] and priority_buffer is not None and epoch > args.priority_warmup_epochs:
+        sampling_lambda = 0.0
+        if ablation_cfg["use_priority"] and priority_buffer is not None:
+            schedule = ablation_cfg.get("priority_schedule", "adaptive")
+            if schedule == "static":
+                sampling_lambda = 1.0
+            elif epoch > args.priority_warmup_epochs:
+                sampling_lambda = min(
+                    1.0,
+                    (epoch - args.priority_warmup_epochs)
+                    / max(args.priority_ramp_epochs, 1),
+                )
+            priority_sampler.set_lambda(sampling_lambda)
             current_buffer = priority_buffer
-            sampling_mode = "priority"
+            sampling_mode = f"priority(lambda={sampling_lambda:.3f})"
         else:
             current_buffer = base_buffer
             sampling_mode = "uniform"
@@ -482,7 +541,9 @@ def train_priority_diffusion_ql(args):
 
         visualizer.epoch_times.append(time.time() - t0)
 
-        bc, ql, cr, eta, is_best = visualizer.update(epoch, metrics)
+        bc, ql, cr, eta, is_best = visualizer.update(
+            epoch, metrics, sampling_lambda=sampling_lambda
+        )
         save = (epoch % args.eval_freq == 0 or epoch == args.num_epochs)
         if save:
             model.save_model(save_dir, id=epoch)
@@ -525,6 +586,14 @@ def train_priority_diffusion_ql(args):
         f.write(f"priority_power={args.priority_power}\n")
         f.write(f"priority_uniform_mix={args.priority_uniform_mix}\n")
         f.write(f"priority_warmup_epochs={args.priority_warmup_epochs}\n")
+        f.write(f"priority_ramp_epochs={args.priority_ramp_epochs}\n")
+        f.write(f"priority_schedule={ablation_cfg.get('priority_schedule', 'none')}\n")
+        f.write(f"action_normalization=carla_to_symmetric_v1\n")
+        f.write(f"beta_schedule={args.beta_schedule}\n")
+        f.write(f"n_timesteps={args.n_timesteps}\n")
+        f.write(f"discount={args.discount}\n")
+        f.write(f"tau={args.tau}\n")
+        f.write(f"eta={args.eta}\n")
         f.write(f"num_epochs={args.num_epochs}\n")
         f.write(f"batch_size={args.batch_size}\n")
         f.write(f"lr={args.lr}\n")
@@ -638,14 +707,20 @@ def parse_args():
     parser.add_argument(
         "--priority_uniform_mix",
         type=float,
-        default=0.5,
-        help="Fraction of uniform replay mixed into priority replay.",
+        default=0.0,
+        help="Deprecated compatibility option; adaptive lambda controls the uniform/priority mixture.",
     )
     parser.add_argument(
         "--priority_warmup_epochs",
         type=int,
         default=5,
-        help="Use uniform sampling for the first N epochs, then enable priority sampling.",
+        help="Adaptive priority schedule: keep uniform sampling for the first N epochs.",
+    )
+    parser.add_argument(
+        "--priority_ramp_epochs",
+        type=int,
+        default=20,
+        help="Adaptive priority schedule: number of epochs used to ramp lambda from 0 to 1.",
     )
 
     # Training hyperparameters

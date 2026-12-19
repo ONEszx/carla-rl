@@ -337,7 +337,9 @@ class RandomBatchSampler(Sampler):
     def __iter__(self):
         indices = np.random.permutation(self.dataset_size).tolist()
         if self.drop_last:
-            indices = indices[: -(len(indices) % self.batch_size)]
+            remainder = len(indices) % self.batch_size
+            if remainder:
+                indices = indices[:-remainder]
         for i in range(0, len(indices), self.batch_size):
             yield indices[i : i + self.batch_size]
 

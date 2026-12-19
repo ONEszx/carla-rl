@@ -240,13 +240,16 @@ class ContrastiveLoss(nn.Module):
             mask = torch.eye(2 * batch_size, device=sim_matrix.device).bool()
             sim_matrix.masked_fill_(mask, float("-inf"))
 
-            # Anchor indices: 0..batch_size-1, positive indices: batch_size..2*batch_size-1
+            # Each anchor's matching positive is already present in the
+            # similarity matrix at column batch_size + i. Use that entry as
+            # the sole positive class. The previous implementation prepended
+            # pos_sim while also leaving the same positive in sim_matrix,
+            # which duplicated the positive and incorrectly treated one copy
+            # as a negative in the in-batch-negative path.
             target = torch.arange(batch_size, device=sim_matrix.device)
             positive_idx = target + batch_size
-
-            logits = torch.cat([pos_sim.unsqueeze(-1) / self.temperature, sim_matrix[target]], dim=-1)
-            target_idx = torch.zeros(batch_size, dtype=torch.long, device=logits.device)
-
+            logits = sim_matrix[target]
+            target_idx = positive_idx
         else:
             negatives = torch.nn.functional.normalize(negatives, dim=-1)
             neg_sim = (anchors.unsqueeze(1) * negatives).sum(dim=-1)  # (batch, num_neg)

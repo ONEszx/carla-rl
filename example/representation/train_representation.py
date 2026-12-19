@@ -10,9 +10,9 @@ Usage:
     python example/representation/train_representation.py --data data/easycarla_offline_dataset.hdf5
 
 Outputs:
-    - Encoder checkpoint: example/params_representation/encoder_{step}.pth
-    - Priority scores:    example/params_representation/priority_scores.npz
-    - Training log:      example/params_representation/training_log.txt
+    - Encoder checkpoint: outputs/chapter1_offline/representation/encoder_{step}.pth
+    - Priority scores:    outputs/chapter1_offline/representation/priority_scores.npz
+    - Training log:      outputs/chapter1_offline/representation/training_log.txt
 """
 
 import argparse
@@ -36,6 +36,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from representation.encoder import StateEncoder, ContrastiveLoss
+from utils.action_space import normalize_action_numpy
 from representation.contrastive_dataset import (
     HDF5Dataset,
     ContrastiveBatchConstructor,
@@ -47,7 +48,9 @@ from representation.contrastive_dataset import (
 # Default paths
 # ----------------------------------------------------------------------
 DEFAULT_DATA_PATH = os.path.join(PROJECT_ROOT, "data", "easycarla_offline_dataset.hdf5")
-DEFAULT_OUTPUT_DIR = os.path.join(CURRENT_DIR, "params_representation")
+DEFAULT_OUTPUT_DIR = os.path.join(
+    PROJECT_ROOT, "outputs", "chapter1_offline", "representation"
+)
 DEFAULT_DATA_PATH_MANUAL = os.path.join(PROJECT_ROOT, "data", "easycarla_collect_manual_autopilot.hdf5")
 
 
@@ -85,6 +88,11 @@ class TrainConfig:
     log_every: int = 10  # steps
     save_every: int = 500  # steps
     eval_every: int = 500  # steps
+
+    # Priority / novelty computation
+    priority_knn_k: int = 10
+    priority_reference_size: int = 8192
+    priority_query_batch_size: int = 1024
 
     # Output
     output_dir: str = DEFAULT_OUTPUT_DIR
@@ -189,6 +197,13 @@ def train_representation(config: TrainConfig):
     )
     print(f"  Dataset: {dataset.N} samples, state_dim={dataset.state_dim}")
     print(f"  Episodes: {len(dataset.episode_boundaries)}")
+    if dataset.state_dim != config.state_dim:
+        raise ValueError(
+            f"Configured state_dim={config.state_dim} does not match the dataset "
+            f"state_dim={dataset.state_dim}. Update the configuration before training."
+        )
+    if dataset.N == 0:
+        raise ValueError("The offline dataset is empty.")
 
     # ------------------------------------------------------------------
     # Build batch constructor
@@ -285,11 +300,11 @@ def train_representation(config: TrainConfig):
                 torch.from_numpy(negatives_np).to(config.device)
                 if negatives_np is not None else None
             )
-            actions = torch.from_numpy(actions_np).to(config.device)
-            # Map throttle/brake to [-1, 1], matching the tanh prediction head.
-            action_targets = actions.clone()
-            action_targets[:, 0] = action_targets[:, 0] * 2.0 - 1.0
-            action_targets[:, 2] = action_targets[:, 2] * 2.0 - 1.0
+            # The auxiliary head is trained in the same symmetric action
+            # space used by Diffusion-QL and CARLA inference.
+            action_targets = torch.from_numpy(
+                normalize_action_numpy(actions_np)
+            ).to(config.device)
 
             # Forward pass — encode all three before loss
             z_anchor = encoder(anchors)
@@ -341,7 +356,10 @@ def train_representation(config: TrainConfig):
             # Checkpoint
             if global_step % config.save_every == 0:
                 ckpt_path = os.path.join(config.output_dir, f"encoder_{global_step}.pth")
-                save_encoder(encoder, action_head, ckpt_path, config, global_step, avg_loss)
+                current_avg_loss = epoch_loss / max(epoch_steps, 1)
+                save_encoder(
+                    encoder, action_head, ckpt_path, config, global_step, current_avg_loss
+                )
                 print(f"  [Checkpoint] saved to {ckpt_path}")
 
         # Epoch summary
@@ -386,6 +404,11 @@ def train_representation(config: TrainConfig):
         f.write(f"Temperature: {config.temperature}\n")
         f.write(f"Neighbor window: {config.neighbor_window}\n")
         f.write(f"Total steps: {global_step}\n")
+        f.write(f"Priority scoring: latent kNN reference\n")
+        f.write(f"Priority k: {config.priority_knn_k}\n")
+        f.write(f"Priority reference size: {config.priority_reference_size}\n")
+        f.write(f"Priority query batch size: {config.priority_query_batch_size}\n")
+        f.write(f"Action normalization: carla_to_symmetric_v1\n")
         f.write(f"Device: {config.device}\n")
         f.write("\nLoss per epoch:\n")
         for i, loss_val in enumerate(epoch_losses):
@@ -407,6 +430,7 @@ def save_encoder(encoder, action_head, path, config, step, loss):
                 "state_dim": config.state_dim,
                 "latent_dim": config.latent_dim,
                 "hidden_dim": config.hidden_dim,
+                "action_normalization": "carla_to_symmetric_v1",
             },
         },
         path,
@@ -445,76 +469,113 @@ def compute_and_save_priority_scores(
     config: TrainConfig,
     step: int,
 ):
-    """Compute dense, task-aware priority scores for every transition.
+    """Compute latent-space kNN novelty for every transition.
 
-    The old implementation evaluated only about 20k transitions and assigned
-    the median to the remaining 98% of the dataset, making priority sampling
-    nearly uniform. This version scores every transition using latent dynamics,
-    behavior prediction error, reward magnitude, safety cost, and termination.
+    Exact all-pairs kNN is infeasible for the 1.1M-transition dataset.  We
+    therefore use a deterministic, uniformly distributed reference subset and
+    compute the exact k nearest reference embeddings for every query.  The
+    resulting score is an approximate kNN local sparsity estimate and is fully
+    aligned with the transition index in the saved file.
     """
+    del action_head, step  # retained in the public signature for compatibility
     encoder.eval()
-    action_head.eval()
-    raw_scores = np.zeros(dataset.N, dtype=np.float32)
-    batch_size = 4096
+    n = dataset.N
+    latent_dim = int(getattr(encoder, "latent_dim", config.latent_dim))
+    batch_size = int(config.priority_query_batch_size)
+    reference_size = min(int(config.priority_reference_size), n)
+    k = max(1, int(config.priority_knn_k))
+    if reference_size <= 1:
+        raise ValueError("priority_reference_size must be at least 2")
 
-    with h5py.File(dataset.hdf5_path, "r") as hf, torch.no_grad():
-        observations = hf["observations"]
-        next_observations = hf["next_observations"]
-        actions = hf["actions"]
-        rewards = hf["rewards"]
-        costs = hf.get("costs")
-        dones = hf.get("dones", hf.get("done"))
-
-        for start in range(0, dataset.N, batch_size):
-            end = min(start + batch_size, dataset.N)
-            state = torch.from_numpy(observations[start:end].astype(np.float32)).to(config.device)
-            next_state = torch.from_numpy(next_observations[start:end].astype(np.float32)).to(config.device)
-            z = encoder(state)
-            next_z = encoder(next_state)
-            latent_change = torch.linalg.vector_norm(
-                torch.nn.functional.normalize(next_z, dim=-1)
-                - torch.nn.functional.normalize(z, dim=-1),
-                dim=-1,
-            )
-
-            target_action = torch.from_numpy(actions[start:end].astype(np.float32)).to(config.device)
-            target_action[:, 0] = target_action[:, 0] * 2.0 - 1.0
-            target_action[:, 2] = target_action[:, 2] * 2.0 - 1.0
-            action_error = torch.mean(torch.square(action_head(z) - target_action), dim=-1)
-
-            reward_score = np.log1p(np.abs(rewards[start:end].astype(np.float32)))
-            cost_score = costs[start:end].astype(np.float32) if costs is not None else 0.0
-            done_score = dones[start:end].astype(np.float32) if dones is not None else 0.0
-            raw_scores[start:end] = (
-                latent_change.cpu().numpy()
-                + action_error.cpu().numpy()
-                + 0.10 * reward_score
-                + 0.50 * np.asarray(cost_score)
-                + 0.50 * np.asarray(done_score)
-            )
-            if start == 0 or end == dataset.N or (start // batch_size) % 50 == 0:
-                print(f"  Priority scoring: {end:,}/{dataset.N:,}")
-
-    # Percentile ranks are robust to outliers and give all transitions a dense,
-    # non-degenerate score. A small floor keeps every sample reachable.
-    order = np.argsort(raw_scores, kind="mergesort")
-    ranks = np.empty(dataset.N, dtype=np.float32)
-    ranks[order] = np.linspace(0.0, 1.0, dataset.N, dtype=np.float32)
-    normalized_scores = 0.05 + 0.95 * ranks
-
-    output_path = os.path.join(config.output_dir, "priority_scores.npz")
-    np.savez(
-        output_path,
-        scores=normalized_scores,
-        raw_scores=raw_scores,
-        indices=np.arange(dataset.N, dtype=np.int32),
-        scoring_version=np.array(["dense_task_aware_v2"]),
-    )
-    print(f"  Priority scores saved to: {output_path}")
+    latent_path = os.path.join(config.output_dir, "_latent_embeddings.npy")
     print(
-        f"  Dense score range: [{normalized_scores.min():.4f}, "
-        f"{normalized_scores.max():.4f}], unique={len(np.unique(normalized_scores)):,}"
+        f"  Extracting latent embeddings: N={n:,}, dim={latent_dim}, "
+        f"reference={reference_size:,}, k={k}"
     )
+    embeddings = np.lib.format.open_memmap(
+        latent_path, mode="w+", dtype=np.float32, shape=(n, latent_dim)
+    )
+    try:
+        with h5py.File(dataset.hdf5_path, "r") as hf, torch.no_grad():
+            observations = hf["observations"]
+            for start in range(0, n, batch_size):
+                end = min(start + batch_size, n)
+                state = torch.from_numpy(
+                    observations[start:end].astype(np.float32)
+                ).to(config.device)
+                z = encoder(state)
+                z = torch.nn.functional.normalize(z, dim=-1)
+                embeddings[start:end] = z.cpu().numpy().astype(np.float32)
+                if start == 0 or end == n or (start // batch_size) % 100 == 0:
+                    print(f"  Embeddings: {end:,}/{n:,}")
+        embeddings.flush()
+
+        # Deterministic uniform reference points make scores reproducible and
+        # avoid a random reference changing across separate method runs.
+        reference_indices = np.linspace(
+            0, n - 1, reference_size, dtype=np.int64
+        )
+        reference = np.asarray(embeddings[reference_indices], dtype=np.float32)
+        reference_t = torch.from_numpy(reference).to(config.device)
+        reference_t = torch.nn.functional.normalize(reference_t, dim=-1)
+        reference_norm = reference_t
+
+        ref_position = np.full(n, -1, dtype=np.int32)
+        ref_position[reference_indices] = np.arange(reference_size, dtype=np.int32)
+        novelty = np.empty(n, dtype=np.float32)
+        k_eff = min(k, reference_size - 1)
+
+        with torch.no_grad():
+            for start in range(0, n, batch_size):
+                end = min(start + batch_size, n)
+                query = torch.from_numpy(
+                    np.asarray(embeddings[start:end], dtype=np.float32)
+                ).to(config.device)
+                query = torch.nn.functional.normalize(query, dim=-1)
+                # For normalized vectors, squared Euclidean distance is
+                # 2 - 2 * cosine similarity. Work with blocks to bound memory.
+                d2 = 2.0 - 2.0 * (query @ reference_norm.T)
+                local_ref_pos = ref_position[start:end]
+                valid = local_ref_pos >= 0
+                if np.any(valid):
+                    rows = torch.from_numpy(np.flatnonzero(valid)).to(config.device)
+                    cols = torch.from_numpy(local_ref_pos[valid].astype(np.int64)).to(config.device)
+                    d2[rows, cols] = float("inf")
+                nearest = torch.topk(
+                    d2, k=k_eff, dim=1, largest=False, sorted=False
+                ).values
+                novelty[start:end] = torch.sqrt(nearest.clamp_min(0.0)).mean(dim=1).cpu().numpy()
+                if start == 0 or end == n or (start // batch_size) % 100 == 0:
+                    print(f"  kNN novelty: {end:,}/{n:,}")
+
+        # Percentile ranks are robust to scale and give every transition a
+        # strictly positive chance of being sampled.
+        order = np.argsort(novelty, kind="mergesort")
+        ranks = np.empty(n, dtype=np.float32)
+        ranks[order] = np.linspace(0.0, 1.0, n, dtype=np.float32)
+        scores = 0.05 + 0.95 * ranks
+
+        output_path = os.path.join(config.output_dir, "priority_scores.npz")
+        np.savez(
+            output_path,
+            scores=scores.astype(np.float32),
+            raw_scores=novelty.astype(np.float32),
+            indices=np.arange(n, dtype=np.int64),
+            reference_indices=reference_indices,
+            scoring_version=np.array(["latent_knn_reference_v1"]),
+            knn_k=np.array([k], dtype=np.int32),
+            reference_size=np.array([reference_size], dtype=np.int32),
+        )
+        print(
+            f"  Priority scores saved: {output_path} | "
+            f"range=[{scores.min():.4f}, {scores.max():.4f}]"
+        )
+    finally:
+        del embeddings
+        try:
+            os.remove(latent_path)
+        except OSError:
+            pass
 
 
 # ----------------------------------------------------------------------
@@ -601,6 +662,9 @@ def parse_args():
         default=1.0,
         help="Weight of task-aware action prediction loss.",
     )
+    parser.add_argument("--priority_knn_k", type=int, default=10)
+    parser.add_argument("--priority_reference_size", type=int, default=8192)
+    parser.add_argument("--priority_query_batch_size", type=int, default=1024)
     parser.add_argument(
         "--log_every",
         type=int,
@@ -638,6 +702,9 @@ if __name__ == "__main__":
     config.temperature = args.temperature
     config.neighbor_window = args.neighbor_window
     config.num_negatives = args.num_negatives
+    config.priority_knn_k = args.priority_knn_k
+    config.priority_reference_size = args.priority_reference_size
+    config.priority_query_batch_size = args.priority_query_batch_size
     config.device = args.device
 
     train_representation(config)
