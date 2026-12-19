@@ -12,3 +12,8 @@ example/params_dql_test/
 .codex-temp/
 result/
 outputs/
+# Local article extraction and smoke-test logs
+article_p*.txt
+article_pages_preview.txt
+tmp_*.txt
+smoke.log
