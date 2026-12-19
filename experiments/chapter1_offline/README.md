@@ -1,26 +1,19 @@
-﻿# Chapter 1 — Representation-guided offline Diffusion Q-Learning
+# 第一章：基于状态表征与优先回放的离线强化学习
 
-Chapter 1 is a stable experimental boundary. Its canonical implementation remains under `example/`; formal protocols, aggregation utilities, and paper-ready outputs are maintained here.
+## 统一实验边界
 
-## Method matrix
+第一章的离线数据采集、离线训练和闭环测试全部在 **CARLA Town03** 完成。
+实验不包含 Town10、不做跨地图迁移，也不讨论跨地图泛化。所有闭环实验固定使用 **50 辆背景车辆、0 个行人**。
 
-| Variant | Representation | Priority replay |
+## 方法矩阵
+
+| 变体 | 状态表征 | 优先回放 |
 |---|---|---|
-| `baseline` | no | no |
-| `encoder_only` | yes | no |
-| `full` | yes | yes |
+| `baseline` | 否 | 否 |
+| `encoder_only` | 是 | 否 |
+| `full` | 是 | 是 |
 
-## Canonical entry points
-
-- Representation training: `example/representation/train_representation.py`
-- Offline policy training: `example/train_diffusion_ql_priority.py`
-- Ablation runner: `example/run_ablation.py`
-- CARLA evaluation: `example/run_dql_in_carla.py`
-- Same-world multi-method evaluation: `experiments/chapter2_online/compare_methods_same_world.py`
-
-## Reproduce offline training
-
-The completed formal configuration uses 100 epochs 脳 1,000 updates, batch size 128, and seed 0.
+## 离线训练
 
 ```powershell
 python example/train_diffusion_ql_priority.py `
@@ -38,80 +31,36 @@ python example/train_diffusion_ql_priority.py `
   --output_dir result/optimized_v2_20261129/full
 ```
 
-Use `--ablation encoder_only` without `--priority_path` for the representation ablation. The raw-state baseline is stored in `example/params_baseline`.
+## Town03 闭环测试
 
-## Formal CARLA evaluation
-
-Load the intended map once, then evaluate all methods in the same world:
+启动 CARLA 并加载 `Town03` 后，在同一个 Town03 世界中比较所有方法。
+每个评估种子运行 3 个 episode，背景车辆固定为 50 辆。
 
 ```powershell
-python experiments/chapter2_online/compare_methods_same_world.py `
+python experiments/chapter1_offline/compare_methods_same_world.py `
   --method baseline=example/params_baseline:100 `
   --method encoder_only=result/optimized_v2_20261129/encoder_only:100 `
   --method full=result/optimized_v2_20261129/full:100 `
   --num_episodes 3 --max_steps 300 --seed 123 --device cpu `
-  --number_of_vehicles 0 `
-  --output_dir outputs/chapter1_offline/formal/town10_seed123
+  --number_of_vehicles 50 `
+  --output_dir outputs/chapter1_offline/formal/town03_seed123
 ```
 
-Repeat with seeds 321 and 777, and repeat after loading Town03. Aggregate one map with:
+将 `--seed` 分别改为 `321` 和 `777`，输出目录改为对应的 `town03_seed321`、`town03_seed777`，然后汇总：
 
 ```powershell
 python experiments/chapter1_offline/aggregate_formal_results.py `
-  --input_dirs outputs/chapter1_offline/formal/town10_seed123 `
-               outputs/chapter1_offline/formal/town10_seed321 `
-               outputs/chapter1_offline/formal/town10_seed777 `
-  --output_prefix outputs/chapter1_offline/formal/town10_reproduced
+  --input_dirs outputs/chapter1_offline/formal/town03_seed123 `
+               outputs/chapter1_offline/formal/town03_seed321 `
+               outputs/chapter1_offline/formal/town03_seed777 `
+  --output_prefix outputs/chapter1_offline/formal/town03_reproduced
 ```
 
-Generate the formal figure:
+## 图表
 
-```powershell
-python experiments/chapter1_offline/plot_formal_results.py `
-  --town10 outputs/chapter1_offline/formal/town10_aggregate.json `
-  --town03 outputs/chapter1_offline/formal/town03_aggregate.json `
-  --language zh `
-  --output_dir outputs/chapter1_offline/formal/separated
-```
+第一章正式图表只允许使用 Town03 数据，训练曲线为 100 个 epoch 点，闭环评估使用 3 个种子 × 3 个 episode。
+原始数据、绘图代码和输出图统一放在 `outputs/chapter1_offline/figure_summary/`。
 
-See `FORMAL_RESULTS.md` for the complete protocol, tables, limitations, and thesis-safe claims.
+## 第二章接口
 
-## Boundary consumed by Chapter 2
-
-Chapter 2 consumes only:
-
-- `actor_<id>.pth` and `critic_<id>.pth`;
-- optional `encoder_rl_<id>.pth` / `encoder_rl.pth`;
-- the fixed offline HDF5 replay dataset.
-
-Do not move completed Chapter-1 result directories during Chapter-2 development.
-
-## Training-dynamics figure
-
-Generate the paper-ready separated training curves (English or Chinese):
-
-```powershell
-python experiments/chapter1_offline/plot_training_dynamics.py `
-  --baseline example/params_baseline/training_history_baseline.npz `
-  --encoder_only result/optimized_v2_20261129/encoder_only/training_history_encoder_only.npz `
-  --full result/optimized_v2_20261129/full/training_history_full.npz `
-  --representation_log result/optimized_v2_20261129/representation/training_log.txt `
-  --language en `
-  --output_dir outputs/chapter1_offline/formal/separated
-```
-
-Use `--language zh` for thesis Chinese labels. The vector figure uses a thesis-style serif font stack and retains standard technical abbreviations such as BC Loss, Q-guidance, and Critic TD Loss. The figure body contains only experimental labels and results; protocol details and statistical limitations remain in `FORMAL_RESULTS.md`.
-
-## Relative-advantage summary figure
-
-Generate the thesis-facing improvement summary in English or Chinese:
-
-```powershell
-python experiments/chapter1_offline/plot_advantage_summary.py `
-  --town10 outputs/chapter1_offline/formal/town10_aggregate.json `
-  --town03 outputs/chapter1_offline/formal/town03_aggregate.json `
-  --language zh `
-  --output_dir outputs/chapter1_offline/formal/separated
-```
-
-The script creates two independent effect-size figures: the full method relative to Diffusion QL, and the incremental contribution of priority replay relative to representation only. Positive values indicate improvement; the reward trade-off in the other domain remains visible.
+第二章只接收第一章在 Town03 上训练得到的 checkpoint 和离线 replay 数据，并继续在 Town03、50 辆背景车辆的条件下进行在线交互。

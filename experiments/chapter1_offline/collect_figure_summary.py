@@ -57,7 +57,7 @@ def main() -> None:
         if not raw_root.exists():
             continue
         for src in raw_root.rglob("*"):
-            if src.is_file() and src.suffix.lower() in raw_extensions:
+            if src.is_file() and src.suffix.lower() in raw_extensions and not any(token in str(src).lower() for token in ("town10", "town04", "town05")):
                 relative = src.relative_to(root / "outputs/chapter1_offline")
                 dst = raw_dir / relative
                 copy_file(src, dst)
@@ -74,7 +74,7 @@ def main() -> None:
         if not figure_root.exists():
             continue
         for src in figure_root.rglob("*"):
-            if src.is_file() and src.suffix.lower() in figure_extensions:
+            if src.is_file() and src.suffix.lower() in figure_extensions and not any(token in str(src).lower() for token in ("town10", "town04", "town05", "source_domain", "other_domain")):
                 relative = src.relative_to(root / "outputs/chapter1_offline")
                 dst = figure_dir / relative
                 copy_file(src, dst)
@@ -95,7 +95,7 @@ def main() -> None:
         "- `raw_data/`：训练历史、评估 CSV/JSON/NPZ 和配置日志；\n"
         "- `figures/`：生成的 SVG/PNG/PDF；\n"
         "- `manifest.json`：本次收集的文件清单。\n\n"
-        "正式训练过程曲线每个 epoch 一个点；当前正式协议为 100 个 epoch，因此训练曲线为 100 个点。\n",
+        "第一章正式协议固定为 Town03、50 辆背景车辆；训练过程曲线每个 epoch 一个点，当前正式协议为 100 个 epoch，因此训练曲线为 100 个点。\n",
         encoding="utf-8",
     )
     print(summary)

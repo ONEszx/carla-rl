@@ -34,7 +34,7 @@ from representation.encoder import build_encoder_from_checkpoint
 from utils.action_space import denormalize_action_numpy
 
 DEFAULT_CARLA_PARAMS = {
-    'number_of_vehicles': 20,
+    'number_of_vehicles': 50,
     'number_of_walkers': 0,
     'dt': 0.1,
     'ego_vehicle_filter': 'vehicle.tesla.model3',

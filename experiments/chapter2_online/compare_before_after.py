@@ -11,9 +11,9 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--before_ckpt",required=True); p.add_argument("--before_id",type=int,default=100)
     p.add_argument("--after_ckpt",required=True); p.add_argument("--after_id",type=int,default=None)
-    p.add_argument("--maps",nargs="+",default=["Town10HD_Opt","Town03"])
+    p.add_argument("--maps",nargs="+",default=["Town03"])
     p.add_argument("--num_episodes",type=int,default=5); p.add_argument("--max_steps",type=int,default=300)
-    p.add_argument("--number_of_vehicles",type=int,default=0); p.add_argument("--device",default="cuda")
+    p.add_argument("--number_of_vehicles",type=int,default=50); p.add_argument("--device",default="cuda")
     p.add_argument("--output_dir",required=True)
     a=p.parse_args(); out=Path(a.output_dir).resolve(); out.mkdir(parents=True,exist_ok=True)
     specs=[("before",a.before_ckpt,a.before_id),("after",a.after_ckpt,a.after_id)]

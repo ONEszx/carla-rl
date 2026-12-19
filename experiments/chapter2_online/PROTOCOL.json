@@ -1,10 +1,23 @@
-﻿{
+{
   "chapter": 2,
-  "source_checkpoint": "result/optimized_v2_20261129/full:100",
+  "environment": {
+    "map": "Town03",
+    "background_vehicles": 50,
+    "walkers": 0,
+    "scope": "Chapter 2 starts from the Chapter-1 Town03 offline policy and performs all online interaction and evaluation in Town03. No cross-map experiment is included."
+  },
+  "source_checkpoint": "Chapter-1 Town03 offline checkpoint",
   "adaptation_map": "Town03",
-  "retention_map": "Town10HD_Opt",
-  "training_seeds": [0, 1, 2],
-  "evaluation_seeds": [123, 321, 777],
+  "training_seeds": [
+    0,
+    1,
+    2
+  ],
+  "evaluation_seeds": [
+    123,
+    321,
+    777
+  ],
   "adaptation": {
     "epochs": 5,
     "episodes_per_epoch": 1,
@@ -13,10 +26,10 @@
     "interaction_budget_per_seed": 1000,
     "active_eta": 1.0,
     "online_actor_lr": 0.0003,
-    "actor_offline_ratio": 0.70,
+    "actor_offline_ratio": 0.7,
     "key_online_ratio": 0.25,
     "schedule_start_offline_ratio": 0.85,
-    "schedule_end_offline_ratio": 0.70,
+    "schedule_end_offline_ratio": 0.7,
     "action_selection": "policy"
   },
   "checkpoint_selection": {
@@ -24,9 +37,10 @@
     "uses_held_out_evaluation": false
   },
   "evaluation": {
+    "map": "Town03",
     "episodes_per_seed_checkpoint": 3,
     "max_steps": 300,
-    "background_vehicles": 0,
+    "background_vehicles": 50,
     "walkers": 0,
     "device": "cpu"
   }

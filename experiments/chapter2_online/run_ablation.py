@@ -42,7 +42,7 @@ def parse_args():
     p.add_argument("--episodes_per_epoch", type=int, default=2)
     p.add_argument("--max_steps_per_episode", type=int, default=300)
     p.add_argument("--updates_per_epoch", type=int, default=500)
-    p.add_argument("--number_of_vehicles", type=int, default=0)
+    p.add_argument("--number_of_vehicles", type=int, default=50)
     p.add_argument("--continue_on_error", action="store_true")
     return p.parse_args()
 

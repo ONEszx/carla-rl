@@ -175,7 +175,7 @@ def parse_args():
     p.add_argument("--episodes", type=int, default=4)
     p.add_argument("--max-steps", type=int, default=500)
     p.add_argument("--seed", type=int, default=20261206)
-    p.add_argument("--vehicles", type=int, default=35)
+    p.add_argument("--vehicles", type=int, default=50)
     p.add_argument("--walkers", type=int, default=0)
     p.add_argument("--dt", type=float, default=0.1)
     p.add_argument("--hard-radius", type=float, default=30.0)
@@ -207,7 +207,7 @@ def main():
         "surrounding_vehicle_spawned_randomly": True,
         "port": args.port,
         "client_timeout": 30.0,
-        "town": "Town10HD_Opt",
+        "town": "Town03",
         "use_current_world": True,
         "max_time_episode": args.max_steps,
         "max_waypoints": 12,

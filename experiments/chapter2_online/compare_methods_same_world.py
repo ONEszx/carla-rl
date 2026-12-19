@@ -16,13 +16,13 @@ def main():
     p.add_argument('--method',action='append',required=True,help='name=checkpoint_dir:model_id')
     p.add_argument('--num_episodes',type=int,default=5); p.add_argument('--max_steps',type=int,default=300)
     p.add_argument('--seed',type=int,default=123); p.add_argument('--device',default='cpu')
-    p.add_argument('--number_of_vehicles',type=int,default=0); p.add_argument('--output_dir',required=True)
+    p.add_argument('--number_of_vehicles',type=int,default=50); p.add_argument('--town',default='Town03',choices=['Town03']); p.add_argument('--output_dir',required=True)
     a=p.parse_args(); out=Path(a.output_dir).resolve(); out.mkdir(parents=True,exist_ok=True)
     rows=[]
     for name,directory,model_id in map(parse_spec,a.method):
         cmd=[sys.executable,str(EVAL),'--ckpt_dir',str(Path(directory).resolve()),'--model_id',str(model_id),
              '--num_episodes',str(a.num_episodes),'--max_steps',str(a.max_steps),'--seed',str(a.seed),
-             '--number_of_vehicles',str(a.number_of_vehicles),'--number_of_walkers','0','--use_current_world','--device',a.device]
+             '--number_of_vehicles',str(a.number_of_vehicles),'--number_of_walkers','0','--town',a.town,'--device',a.device]
         print(f'\n[Evaluate] {name}',flush=True)
         proc=subprocess.run(cmd,cwd=str(ROOT),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
         (out/f'{name}.log').write_text(proc.stdout,encoding='utf-8'); print(proc.stdout)

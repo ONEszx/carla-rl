@@ -1,5 +1,12 @@
-﻿{
+{
   "chapter": 1,
+  "environment": {
+    "map": "Town03",
+    "background_vehicles": 50,
+    "walkers": 0,
+    "weather": "ClearNoon",
+    "scope": "All Chapter-1 data collection, offline training, and closed-loop evaluation are performed in Town03."
+  },
   "dataset": {
     "path": "data/easycarla_offline_dataset.hdf5",
     "transitions": 1114451,
@@ -16,7 +23,9 @@
     "neighbor_window": 5
   },
   "offline_rl": {
-    "training_seeds": [0],
+    "training_seeds": [
+      0
+    ],
     "epochs": 100,
     "updates_per_epoch": 1000,
     "batch_size": 128,
@@ -31,11 +40,15 @@
     "priority_uniform_mix": 0.5
   },
   "evaluation": {
-    "maps": ["Town10HD_Opt", "Town03"],
-    "seeds": [123, 321, 777],
+    "map": "Town03",
+    "seeds": [
+      123,
+      321,
+      777
+    ],
     "episodes_per_seed": 3,
     "max_steps": 300,
-    "background_vehicles": 0,
+    "background_vehicles": 50,
     "walkers": 0,
     "device": "cpu"
   }
