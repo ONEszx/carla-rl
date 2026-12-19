@@ -5,6 +5,7 @@ used by the current offline Diffusion_QL training code.
 """
 
 import argparse
+import json
 import os
 import random
 import sys
@@ -201,6 +202,29 @@ def choose_action(mode: str, env, obs_vec: np.ndarray, args: argparse.Namespace,
     return get_random_action(args), "random"
 
 
+def write_dataset_metadata(output_path: str, args: argparse.Namespace, summary: dict) -> str:
+    """Persist the CARLA provenance next to the HDF5 file.
+
+    The HDF5 schema is intentionally kept backward compatible; map and traffic
+    settings are therefore recorded in a sidecar JSON rather than changing the
+    transition tensors.
+    """
+    metadata_path = os.path.splitext(output_path)[0] + ".metadata.json"
+    metadata = {
+        "map": args.town,
+        "background_vehicles": int(args.number_of_vehicles),
+        "walkers": int(args.number_of_walkers),
+        "dt": float(args.dt),
+        "seed": int(args.seed),
+        "mode": args.mode,
+        "summary": summary,
+    }
+    with open(metadata_path, "w", encoding="utf-8") as handle:
+        json.dump(metadata, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+    return metadata_path
+
+
 def maybe_periodic_save(buffer: TransitionBuffer, output_path: str, save_every: int) -> None:
     if save_every <= 0:
         return
@@ -328,7 +352,9 @@ def main() -> None:
 
             shapes = save_buffer_to_hdf5(buffer, args.output_path)
             summary = summarize_buffer(buffer)
+            metadata_path = write_dataset_metadata(args.output_path, args, summary)
             print(f"[DONE] Saved dataset to {args.output_path}")
+            print(f"[DONE] Metadata: {metadata_path}")
             print(f"[DONE] Shapes: {shapes}")
             print(f"[DONE] Summary: {summary}")
         finally:
