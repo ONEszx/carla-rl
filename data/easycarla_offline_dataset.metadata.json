@@ -1,0 +1,8 @@
+{
+  "map": "Town03",
+  "background_vehicles": 50,
+  "walkers": 0,
+  "provenance": "User-confirmed thesis dataset protocol; the existing HDF5 tensor schema is unchanged.",
+  "state_dim": 307,
+  "action_dim": 3
+}
