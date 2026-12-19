@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """
 Minimal offline-to-online finetuning entry for EasyCarla Diffusion QL.
 
@@ -49,7 +49,7 @@ from online_adaptation.uncertainty_heads import UncertaintyHeadEnsemble
 from representation.encoder import build_encoder_from_checkpoint
 
 DEFAULT_CARLA_PARAMS = {
-    'number_of_vehicles': 20,
+    'number_of_vehicles': 50,
     'number_of_walkers': 0,
     'dt': 0.1,
     'ego_vehicle_filter': 'vehicle.tesla.model3',
@@ -730,3 +730,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

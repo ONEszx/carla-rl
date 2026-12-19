@@ -130,6 +130,10 @@ def build_command(variant_name, global_args, variant_specific_flags, seed):
         cmd.extend(["--encoder_grad_norm", str(global_args.encoder_grad_norm)])
     if global_args.priority_encoder_ckpt:
         cmd.extend(["--priority_encoder_ckpt", global_args.priority_encoder_ckpt])
+    if global_args.priority_power is not None:
+        cmd.extend(["--priority_power", str(global_args.priority_power)])
+    if global_args.priority_uniform_mix is not None:
+        cmd.extend(["--priority_uniform_mix", str(global_args.priority_uniform_mix)])
 
     cmd.extend(variant_specific_flags)
     return cmd
@@ -421,6 +425,18 @@ def parse_args():
         type=str,
         default=None,
         help="Optional frozen encoder checkpoint for the priority/reference branch.",
+    )
+    parser.add_argument(
+        "--priority_power",
+        type=float,
+        default=1.0,
+        help="Priority score exponent passed to every child training run.",
+    )
+    parser.add_argument(
+        "--priority_uniform_mix",
+        type=float,
+        default=0.5,
+        help="Recorded compatibility value for the uniform/priority mixture; adaptive lambda controls the actual schedule.",
     )
     return parser.parse_args()
 
